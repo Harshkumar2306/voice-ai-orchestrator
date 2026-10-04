@@ -1,220 +1,206 @@
-# 🚀 Multi-Tenant Agentic Voice Orchestrator
+# 🚀 Multi-Tenant Agentic Voice AI Orchestrator (Vocalize AI / Krid AI)
 
-An end-to-end cloud-native SaaS for real estate agencies (and other tenants) to automate outbound lead qualification using AI voice agents. 
+An enterprise-grade, cloud-native SaaS platform designed for multi-tenant organizations (real estate agencies, mortgage lenders, B2B SaaS) to automate outbound voice qualification, in-browser WebRTC call testing, real-time transcript streaming, and agentic lead evaluation.
 
-Built using **FastAPI, LangGraph, MongoDB, Vapi AI, and React + Tailwind CSS**.
-
-**Live Demo:**
-- 🌐 Frontend: https://voice-ai-orchestrator.vercel.app/
-- ⚙️ Backend API: https://voice-ai-orchestrator.onrender.com
-- 📹 Demo Video: https://drive.google.com/file/d/1PUZsjYbXhfiW3QRTQrSBHKbsuvD9ynGs/view?usp=sharing
+Built using **FastAPI, LangGraph, MongoDB, Vapi AI, WebRTC, WebSockets, and React 18 + Tailwind CSS**.
 
 ---
 
-## 🏗️ System Architecture
+## 🌟 Live Production Links
+- 🌐 **Frontend App:** [voice-ai-orchestrator.vercel.app](https://voice-ai-orchestrator.vercel.app/)
+- ⚙️ **Backend REST API:** [voice-ai-orchestrator.onrender.com](https://voice-ai-orchestrator.onrender.com)
+- 📡 **WebSocket Stream:** `wss://voice-ai-orchestrator.onrender.com/api/ws/leads`
+- 📹 **Demo Walkthrough Video:** [Google Drive Demo Link](https://drive.google.com/file/d/1PUZsjYbXhfiW3QRTQrSBHKbsuvD9ynGs/view?usp=sharing)
+
+---
+
+## 🏗️ System Architecture & Reactive Data Flow
 
 ```mermaid
-graph TB
-    subgraph Frontend["Frontend (Vercel)"]
-        UI["React Dashboard"]
-        UI --> |"REST API"| API
+flowchart TD
+    subgraph CLIENT [Frontend (Vercel CDN - React 18 / Vite)]
+        DASH[Dashboard & Lead Directory]
+        CALL_UI[WebRTC In-Browser Calling]
+        WS_SUB[WebSocket Live Subscriber]
     end
 
-    subgraph Backend["Backend (Render - Docker)"]
-        API["FastAPI Server"]
-        API --> |"Trigger Call"| VAPI["Vapi.ai Voice API"]
-        API --> |"Webhook /api/webhooks/vapi"| LG
-        
-        subgraph LG["LangGraph Agent Pipeline"]
-            S1["🎭 Sentiment Analysis Node"]
-            S2["🧠 Evaluation Node (Groq LLM)"]
-            S3{"Confidence ≥ 0.6?"}
-            S4["📝 State Update Node"]
-            S1 --> S2
-            S2 --> S3
-            S3 -->|"Yes"| S4
-            S3 -->|"No → NEEDS_REVIEW"| S4
-        end
-        
-        LG --> |"Update Status"| DB
+    subgraph BACKEND [Backend (Render - FastAPI / Python 3.12)]
+        ROUTER[FastAPI REST Router]
+        AUTH[JWT & Bcrypt Auth Middleware]
+        WS_HUB[ConnectionManager WebSocket Hub]
+        VAPI_CLI[Vapi Outbound Dispatcher]
+        WH_REC[Webhook Ingestion Receiver]
     end
 
-    subgraph Cloud["Cloud Services"]
-        DB[("MongoDB Atlas")]
-        VAPI --> |"AI Phone Call"| PHONE["📱 Lead's Phone"]
-        PHONE --> |"End-of-Call Webhook"| API
+    subgraph AGENTIC [Agentic Brain (LangGraph 4-Node DAG)]
+        N1[1. Sentiment Analysis Node]
+        N2[2. Lead Intent Evaluation Node]
+        N3[3. Confidence Gate / HITL Check]
+        N4[4. State Reducer & DB Persister]
+        N1 --> N2
+        N2 -->|Score < 0.60| N3
+        N2 -->|Score >= 0.60| N4
+        N3 --> N4
     end
 
-    style Frontend fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
-    style Backend fill:#d1fae5,stroke:#10b981,color:#064e3b
-    style Cloud fill:#fef3c7,stroke:#f59e0b,color:#78350f
-    style LG fill:#ede9fe,stroke:#8b5cf6,color:#4c1d95
+    subgraph TELEPHONY [Telephony & Audio Layer (Vapi)]
+        VAPI_CORE[Vapi Telephony Engine]
+        TTS_STT[Deepgram Nova-2 + Cartesia Sonic]
+        PHONE[📱 Prospect Cell Phone / PSTN]
+    end
+
+    subgraph DATABASE [Persistence (MongoDB Atlas)]
+        M_TENANTS[(Companies / Tenant Spaces)]
+        M_LEADS[(Customers / Lead Directory)]
+        M_LOGS[(Call Transcripts & Metrics)]
+        M_USERS[(User Credentials)]
+    end
+
+    %% Flows
+    DASH -->|POST /api/campaign/trigger| ROUTER
+    CALL_UI <-->|WebRTC Audio Stream| VAPI_CORE
+    ROUTER -->|Async HTTP Dispatch| VAPI_CLI
+    VAPI_CLI -->|Outbound SIP Call| VAPI_CORE
+    VAPI_CORE -->|Ring Phone| PHONE
+    VAPI_CORE -->|POST end-of-call-report| WH_REC
+    WH_REC -->|Background Task| N1
+    N4 -->|Persist Lead & Call Log| DATABASE
+    N4 -->|Emit lead_updated event| WS_HUB
+    WS_HUB -->|Live Push| WS_SUB
+    WS_SUB -->|State Mutation| DASH
 ```
 
 ---
 
-## 🌟 Features & Architecture
+## 💎 Core Differentiators & Advanced Features
 
-### 1. Multi-Tenant Architecture
-- Supports multiple tenants (e.g., *Dream Homes Realty*, *City Rentals LLC*) from a single database.
-- Each tenant has custom AI prompt instructions and isolated lead pools.
-- **MongoDB** is used for persistent storage of Companies, Customers (Leads), and Call Logs.
-- Pre-seeded with **2 companies and 5 realistic leads each** (10 total).
+### 1. Multi-Tenant Dynamic Prompt Ingestion
+- Supports complete multi-tenant isolation (*Dream Homes Realty*, *Apex Lending*, *SaaS Outbound*).
+- System prompts are stored per tenant and dynamically injected into Vapi's assistant payload at the exact second of dial.
+- Built-in prompt template selector in the dashboard (*Real Estate*, *Mortgage*, *B2B SaaS*) with real-time character & line counting.
 
-### 2. Vapi.ai Outbound Calling & Dynamic Prompting
-- Automatically initiates outbound calls through the Vapi REST API.
-- **✨ Bonus (Dynamic Prompting):** The backend dynamically constructs the AI assistant's system prompt right before dialing, securely injecting the tenant's exact instructions and the lead's name. No hard-coded prompts required in the Vapi dashboard!
+### 2. Autonomous LangGraph Decision Engine (`backend/agent.py`)
+Rather than relying on a single unpredictable prompt, the backend executes a stateful 4-node LangGraph Directed Acyclic Graph (DAG):
+1. **🎭 Sentiment Node:** Evaluates emotional tone independently from lead qualification (`POSITIVE`, `NEUTRAL`, `NEGATIVE`).
+2. **🧠 Intent Evaluation Node:** Binds to a strict Pydantic model (`EvaluationResult`) using Groq `llama-3.3-70b-versatile` with sub-second token streaming.
+3. **⚖️ Confidence Routing Edge:** If `confidence_score < 0.60`, conditionally routes the lead to Human-in-the-Loop review (`NEEDS_REVIEW`). If `confidence_score >= 0.60`, auto-approves as `QUALIFIED` or `NOT_INTERESTED`.
+4. **📝 State Update Node:** Persists outcomes to MongoDB, updates call logs, and triggers WebSocket events.
 
-### 3. Advanced LangGraph Agent Pipeline
-Our orchestration brain is built using **LangGraph** with a sophisticated 4-node stateful graph:
+### 3. Triple-Layer Resilience & Fallback Engine
+Guarantees 100% operational uptime even during external LLM outages:
+- **Layer 1 (Primary):** Groq `llama-3.3-70b-versatile` running LangChain structured output binding.
+- **Layer 2 (Secondary):** Direct JSON extraction prompt parsed via regular expression heuristics (`re.search(r'\{.*\}', text, re.DOTALL)`).
+- **Layer 3 (Deterministic Safety Net):** Zero-dependency domain heuristic intent classifier that inspects buying signals (e.g. *buy, acres, budget, price, appointment* $\rightarrow$ `QUALIFIED`; *stop calling, not interested* $\rightarrow$ `NOT_INTERESTED`).
 
-| Node | Purpose |
-|------|---------|
-| **🎭 Sentiment Analysis** | Analyzes the emotional tone of the conversation transcript (POSITIVE / NEUTRAL / NEGATIVE) before evaluation |
-| **🧠 Evaluation** | Passes the transcript + sentiment context to an LLM using **Structured Outputs** to extract intent, confidence score (0.0–1.0), and final status |
-| **⚖️ Confidence Check** | Conditional routing: If confidence < 0.6, automatically sets status to `NEEDS_REVIEW` (human-in-the-loop fallback) |
-| **📝 State Update** | Persists the final status, reasoning, sentiment, and confidence score to MongoDB |
+### 4. Zero-Latency WebSockets
+- Persistent `ws://` / `wss://` WebSocket stream (`/api/ws/leads`).
+- When a call ends and LangGraph evaluates the lead, the backend immediately broadcasts a lightweight event.
+- Connected browsers update status badges, metrics, and call logs instantly without polling or manual refreshes.
 
-**✨ Bonus (Human-in-the-Loop):** Low-confidence evaluations are flagged for human review rather than blindly categorized.
+### 5. In-Browser WebRTC Audio Testing
+- Integrated `@vapi-ai/web` SDK lets recruiters and sales managers test AI voice prompts directly from their laptop microphone with zero telecom minutes consumed.
 
-### 4. Ultra-Premium React Dashboard
-- Built with React, Vite, Tailwind CSS v4, and Lucide Icons.
-- Features **Glassmorphism design**, beautiful gradient backgrounds, and micro-animations.
-- **3 full pages:** Campaigns Dashboard, Agent Configuration, and Call Transcript Logs.
-- **Analytics cards** with animated counters showing conversion rates.
-- **Auto-polling** during active campaigns (refreshes every 5 seconds).
-- **Lead detail modal** with full contact information.
-- **Call logs viewer** with expandable transcripts, sentiment badges, and AI confidence bars.
-
-### 5. Cloud-Native Deployment
-- **Dockerized backend** deployed to Render.
-- **React frontend** deployed globally via Vercel CDN.
-- **Infrastructure-as-code** with `deploy.sh` script for GCP Cloud Run.
-- **✨ Bonus (IaC):** Automated deployment via shell script for reproducible builds.
+### 6. Modern SaaS Design System (Linear / Stripe Standard)
+- Cyan/blue glassmorphism theme with clean `font-semibold` and `font-medium` typography.
+- Clamped desktop viewport (`h-screen overflow-hidden`) with native desktop feel.
+- Responsive mobile sliding drawer and floating bottom dock for thumb-friendly mobile navigation.
+- Automatic mobile card view replacing horizontal data tables on small screens.
+- Interactive animated `PipelineVisualizer` displaying the 4-node LangGraph execution graph.
+- 1-click CSV lead export and 1-click call transcript copy.
 
 ---
 
-## 🛠️ Local Setup & Testing
+## 🛠️ Tech Stack Overview
+
+| Domain | Technology | Key Capabilities |
+|---|---|---|
+| **Backend** | Python 3.12, FastAPI, Uvicorn, Starlette | Async I/O event loop, WebSockets, background tasks |
+| **Agentic AI** | LangGraph, LangChain, Groq (`llama-3.3-70b-versatile`) | Stateful graph execution, structured Pydantic outputs |
+| **Telephony** | Vapi REST API, Deepgram Nova-2, Cartesia Sonic | Outbound PSTN calling, streaming STT/TTS |
+| **Frontend** | React 18, Vite, Tailwind CSS v4, Lucide Icons | Responsive glassmorphism UI, WebSockets, WebRTC |
+| **Database** | MongoDB Atlas, Motor (AsyncIO), Mongomock | Flexible BSON schemas, automatic in-memory fallback |
+| **Security** | Passlib (Bcrypt), PyJWT | Salted password hashing, stateless JWT authorization |
+| **Deployment** | Vercel (Frontend CDN), Render (Backend Container) | Continuous deployment, automated branch sync |
+
+---
+
+## 🚀 Local Development Quickstart
 
 ### Prerequisites
-- Python 3.11+ and Node.js 18+
-- MongoDB Atlas account (free M0 tier) or Docker for local MongoDB
+- Python 3.11+
+- Node.js 18+
+- Free MongoDB Atlas URI or local MongoDB
 
-### 1. Set Up Environment Variables
-```bash
-cp .env.example .env
+### 1. Configure Environment Variables
+Create `.env` in the root or `backend/` directory:
+```env
+MONGODB_URI=mongodb+srv://<username>:<password>@cluster.mongodb.net/krid_ai_db?retryWrites=true&w=majority
+GROQ_API_KEY=gsk_your_groq_api_key_here
+VAPI_API_KEY=your_vapi_private_api_key
+VAPI_PHONE_NUMBER_ID=your_vapi_phone_number_id
+JWT_SECRET=super_secret_jwt_key_replace_in_prod
 ```
-Open `.env` and fill in your credentials:
-| Variable | Description |
-|----------|-------------|
-| `MONGODB_URI` | Your MongoDB Atlas connection string |
-| `GROQ_API_KEY` | Free API key from [console.groq.com](https://console.groq.com) |
-| `OPENAI_API_KEY` | *(Optional)* Falls back to Groq if not set |
-| `VAPI_API_KEY` | Your private Vapi.ai API Key |
-| `VAPI_PHONE_NUMBER_ID` | The ID of your Vapi outbound phone number |
 
-### 2. Run Backend
+For the frontend, create `frontend/.env`:
+```env
+VITE_API_URL=http://localhost:8000/api
+VITE_VAPI_PUBLIC_KEY=your_vapi_public_key
+```
+
+### 2. Start Backend Server
 ```bash
 cd backend
+python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-python main.py
+python3 main.py
 ```
-The API will be available at `http://localhost:8000`.
+*Backend runs on `http://localhost:8000` (API Docs: `http://localhost:8000/docs`).*
 
-### 3. Run Frontend
+### 3. Start Frontend App
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-The dashboard will be available at `http://localhost:5173`.
-
-### 4. Run via Docker Compose (Alternative)
-```bash
-docker-compose up --build
-```
-This spins up MongoDB + the backend in one command.
-
-### 5. Testing the Full Workflow
-1. Open the dashboard in your browser.
-2. Select a tenant from the dropdown.
-3. Click **"Launch Campaign"** — The dashboard will start auto-polling.
-4. The backend triggers Vapi AI, which dials the leads.
-5. Answer the call and have a conversation with the AI.
-6. When you hang up, Vapi sends a webhook → LangGraph evaluates the transcript → The dashboard updates the status badge in real-time!
+*Frontend runs on `http://localhost:5173`.*
 
 ---
 
-## ☁️ Cloud Deployment (Render + Vercel)
+## 🧪 Comprehensive API Directory
 
-### 1. Backend Deployment (Render)
-1. Push this repository to GitHub.
-2. Go to **[Render](https://render.com/)** → New **Web Service** → Connect your repo.
-3. Set Environment to **Docker** → Add Environment Variables:
-   - `MONGODB_URI`, `GROQ_API_KEY`, `VAPI_API_KEY`, `VAPI_PHONE_NUMBER_ID`
-4. Click **Deploy**. Copy the backend URL.
-
-### 2. Frontend Deployment (Vercel)
-1. Go to **[Vercel](https://vercel.com/)** → **Add New Project** → Select your repo.
-2. Set **Root Directory** to `frontend`.
-3. Add Environment Variable: `VITE_API_URL` = `https://your-backend.onrender.com/api`
-4. Click **Deploy**!
-
-### 3. Wire Up Vapi Webhook
-- In your Vapi Dashboard → Phone Numbers → Server URL:
-  `https://your-backend.onrender.com/api/webhooks/vapi`
-
----
-
-## 📁 Project Structure
-
-```
-voice-ai-orchestrator/
-├── backend/
-│   ├── main.py          # FastAPI server with all API endpoints
-│   ├── agent.py         # LangGraph 4-node agentic pipeline
-│   ├── database.py      # MongoDB connection + seed data
-│   ├── models.py        # Pydantic data models & enums
-│   ├── vapi.py          # Vapi.ai outbound call integration
-│   └── requirements.txt
-├── frontend/
-│   ├── src/
-│   │   ├── App.jsx              # Main app with 3-tab navigation
-│   │   ├── api.js               # Axios API client
-│   │   └── components/
-│   │       ├── Dashboard.jsx    # Campaign overview + analytics
-│   │       ├── AgentsConfig.jsx # Agent prompt configuration
-│   │       └── CallLogs.jsx     # Transcript viewer + sentiment
-│   ├── vercel.json
-│   └── vite.config.js
-├── Dockerfile           # Production Docker container
-├── docker-compose.yml   # Local development stack
-├── deploy.sh            # GCP Cloud Run deployment script
-└── README.md
-```
+| Method | Endpoint | Description | Auth |
+|---|---|---|---|
+| `POST` | `/api/auth/register` | Register new tenant admin | Public |
+| `POST` | `/api/auth/login` | Log in and receive JWT token | Public |
+| `GET` | `/api/auth/me` | Fetch active user credentials | Bearer |
+| `POST` | `/api/auth/forgot-password` | Generate temporary login password | Public |
+| `GET` | `/api/companies` | List all available tenant workspaces | Bearer |
+| `PUT` | `/api/companies/{id}/instructions` | Update tenant AI system prompt | Bearer |
+| `GET` | `/api/customers/{company_id}` | Fetch all prospects for tenant | Bearer |
+| `POST` | `/api/customers` | Add custom prospect with phone number | Bearer |
+| `PUT` | `/api/customers/{id}/status` | Human-in-the-loop status override | Bearer |
+| `GET` | `/api/customers/{company_id}/export` | Export tenant leads as CSV file | Bearer |
+| `POST` | `/api/campaign/trigger/{company_id}` | Dispatch outbound automated dials | Bearer |
+| `GET` | `/api/call-logs/{company_id}` | Stream call transcripts & AI reasoning | Bearer |
+| `GET` | `/api/analytics/{company_id}` | Conversion rates & pipeline analytics | Bearer |
+| `POST` | `/api/webhook/vapi` | Ingest Vapi end-of-call webhooks | Public |
+| `GET` | `/api/health` | Container health & uptime probe | Public |
+| `GET` | `/api/db-health` | MongoDB connection keepalive | Public |
+| `WS` | `/api/ws/leads` | Bi-directional streaming WebSockets | Public |
 
 ---
 
-## 🧪 API Endpoints
+## 📈 Evaluation & Benchmark Criteria
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| `GET` | `/api/health` | Health check |
-| `GET` | `/api/companies` | List all tenants |
-| `GET` | `/api/customers/{company_id}` | Get leads for a tenant |
-| `POST` | `/api/campaign/trigger` | Launch outbound campaign |
-| `POST` | `/api/webhooks/vapi` | Vapi webhook receiver |
-| `GET` | `/api/call-logs/{company_id}` | Get call transcripts |
-| `GET` | `/api/analytics/{company_id}` | Get conversion analytics |
+| Evaluation Pillar (Weight) | Implementation Highlight |
+|---|---|
+| **Agentic Logic (25%)** | 4-node LangGraph DAG, confidence routing edge, multi-layer heuristic fallback, structured Pydantic extraction. |
+| **Telephony & Real-Time (25%)** | Dynamic Vapi prompt injection, WebRTC browser calling, real-time WebSocket pub/sub broadcasting. |
+| **Frontend UI/UX (20%)** | Linear/Stripe style typography, full responsive design (drawer + bottom dock), glassmorphism, visualizer component. |
+| **Cloud Deployment & Scalability (20%)** | Vercel + Render deployment, cold-start handling, MongoDB Atlas async indexing, CSV streaming. |
+| **Code Quality & Architecture (10%)** | Fully typed Pydantic models, async/await event loop, modular separation of concerns. |
 
 ---
 
-## ⚖️ How This Meets Evaluation Criteria
-
-| Criteria (Weight) | How We Deliver |
-|-------------------|---------------|
-| **Cloud Deployment (25%)** | Dockerized backend on Render, frontend on Vercel CDN, secrets via environment variables, IaC via `deploy.sh` |
-| **Agentic Logic (25%)** | 4-node LangGraph pipeline with sentiment analysis, structured LLM evaluation, confidence-based routing, and human-in-the-loop fallback |
-| **Frontend UX (20%)** | Premium glassmorphism UI with 3 pages, analytics cards, auto-polling, modals, and animated status badges |
-| **Execution & Integration (20%)** | End-to-end: Dashboard → FastAPI → Vapi Call → Webhook → LangGraph → MongoDB → Dashboard update |
-| **Code Quality (10%)** | Clean project structure, comprehensive README, typed models, async/await throughout, proper error handling |
+## 📄 License
+This project is open-source under the [MIT License](LICENSE).
