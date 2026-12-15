@@ -381,24 +381,44 @@ async def vapi_webhook(request: Request, background_tasks: BackgroundTasks):
         if cost is not None:
             log_doc["cost"] = cost
 
-        await db.call_logs.insert_one(log_doc)
+        insert_res = await db.call_logs.insert_one(log_doc)
+        log_id_str = str(insert_res.inserted_id)
+        company_id_meta = str(metadata.get("company_id", "")) if metadata.get("company_id") else ""
 
         # Run LangGraph evaluation in background
-        background_tasks.add_task(run_agentic_evaluation, customer_id, transcript, summary)
+        background_tasks.add_task(
+            run_agentic_evaluation,
+            customer_id,
+            transcript,
+            summary,
+            log_id_str,
+            company_id_meta,
+        )
 
     return JSONResponse({"status": "success"})
 
-async def run_agentic_evaluation(customer_id: str, transcript: str, summary: str):
-    """Run the enhanced 4-node LangGraph pipeline for lead evaluation."""
+async def run_agentic_evaluation(
+    customer_id: str,
+    transcript: str,
+    summary: str,
+    target_log_id: Optional[str] = None,
+    company_id: str = "",
+):
+    """Run the 5-node forensic LangGraph pipeline for lead evaluation."""
     print(f"Running LangGraph evaluation for customer {customer_id}")
     initial_state = {
         "customer_id": customer_id,
+        "company_id": company_id,
+        "target_log_id": target_log_id,
+        "dry_run": False,
         "transcript": transcript,
         "summary": summary,
         "status_outcome": LeadStatus.NEEDS_REVIEW,
         "reasoning": "",
         "confidence_score": 0.0,
         "sentiment": "NEUTRAL",
+        "sentiment_score": 0.0,
+        "node_trace": [],
     }
 
     try:
@@ -406,7 +426,8 @@ async def run_agentic_evaluation(customer_id: str, transcript: str, summary: str
         print(
             f"Evaluation finished: {final_state['status_outcome']} "
             f"(confidence={final_state.get('confidence_score', 'N/A')}, "
-            f"sentiment={final_state.get('sentiment', 'N/A')})"
+            f"sentiment={final_state.get('sentiment', 'N/A')}, "
+            f"source={final_state.get('evaluation_source', 'N/A')})"
         )
 
         customer = (
@@ -438,9 +459,10 @@ async def run_agentic_evaluation(customer_id: str, transcript: str, summary: str
             "type": "lead_updated",
             "customer_id": customer_id,
             "status": status_val,
-            "company_id": str(customer.get("company_id")) if customer else None,
+            "company_id": str(customer.get("company_id")) if customer else (company_id or None),
             "notification": True,
         })
+        return final_state
 
     except Exception as e:
         print(f"Agent evaluation failed: {e}")
@@ -455,6 +477,7 @@ async def run_agentic_evaluation(customer_id: str, transcript: str, summary: str
             "customer_id": customer_id,
             "status": LeadStatus.NEEDS_REVIEW.value
         })
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -741,6 +764,102 @@ async def get_call_logs(company_id: str):
     return {"call_logs": enriched_logs, "total": len(enriched_logs)}
 
 
+class AgentSimulationRequest(BaseModel):
+    company_id: Optional[str] = ""
+    company_name: Optional[str] = ""
+    system_instructions: Optional[str] = ""
+    transcript: str
+    summary: Optional[str] = ""
+
+
+@app.post("/api/call-logs/{log_id}/re-evaluate")
+async def re_evaluate_call_log(log_id: str):
+    """Re-run the 5-node LangGraph sentiment & calibrated scoring pipeline on an existing call log."""
+    obj_id = _parse_object_id(log_id, "call log ID")
+    log = await db.call_logs.find_one({"_id": obj_id})
+    if not log:
+        raise HTTPException(status_code=404, detail="Call log not found")
+
+    customer_id = str(log.get("customer_id", ""))
+    customer = (
+        await db.customers.find_one({"_id": ObjectId(customer_id)})
+        if ObjectId.is_valid(customer_id)
+        else None
+    )
+    company_id = str(customer.get("company_id", "")) if customer else ""
+
+    await run_agentic_evaluation(
+        customer_id=customer_id,
+        transcript=log.get("transcript", ""),
+        summary=log.get("summary", ""),
+        target_log_id=log_id,
+        company_id=company_id,
+    )
+
+    updated = await db.call_logs.find_one({"_id": obj_id})
+    if not updated:
+        raise HTTPException(status_code=404, detail="Call log not found after re-evaluation")
+
+    updated["_id"] = str(updated["_id"])
+    if customer:
+        updated["customer_name"] = customer.get("name", "Unknown")
+        updated["phone_number"] = customer.get("phone_number", "")
+        updated["email"] = customer.get("email", "")
+    return {"call_log": updated}
+
+
+@app.post("/api/agent/simulate")
+async def simulate_langgraph_evaluation(req: AgentSimulationRequest):
+    """Dry-run the 5-node LangGraph pipeline against any prompt/transcript without mutating CRM state."""
+    if not req.transcript or not req.transcript.strip():
+        raise HTTPException(status_code=400, detail="transcript is required")
+
+    company_name = (req.company_name or "").strip()
+    instructions = (req.system_instructions or "").strip()
+    if req.company_id and ObjectId.is_valid(req.company_id) and not instructions:
+        comp = await db.companies.find_one({"_id": ObjectId(req.company_id)})
+        if comp:
+            company_name = company_name or comp.get("name", "")
+            instructions = comp.get("instructions", "")
+
+    initial_state = {
+        "customer_id": "",
+        "company_id": req.company_id or "",
+        "company_name": company_name or "Simulation Workspace",
+        "company_instructions": instructions,
+        "dry_run": True,
+        "transcript": req.transcript,
+        "summary": req.summary or "",
+        "status_outcome": LeadStatus.NEEDS_REVIEW,
+        "reasoning": "",
+        "confidence_score": 0.0,
+        "sentiment": "NEUTRAL",
+        "sentiment_score": 0.0,
+        "node_trace": [],
+    }
+
+    final_state = await app_graph.ainvoke(initial_state)
+    status = final_state.get("status_outcome", LeadStatus.NEEDS_REVIEW)
+    status_val = status.value if hasattr(status, "value") else str(status)
+
+    return {
+        "status_outcome": status_val,
+        "confidence_score": final_state.get("confidence_score", 0.0),
+        "confidence_tier": final_state.get("confidence_tier", "LOW"),
+        "score_breakdown": final_state.get("score_breakdown", {}),
+        "sentiment": final_state.get("sentiment", "NEUTRAL"),
+        "sentiment_score": final_state.get("sentiment_score", 0.0),
+        "tone_label": final_state.get("tone_label", "Neutral"),
+        "sentiment_trajectory": final_state.get("sentiment_trajectory", "STEADY"),
+        "sentiment_explanation": final_state.get("sentiment_explanation", ""),
+        "reasoning": final_state.get("reasoning", ""),
+        "extracted_insights": final_state.get("extracted_insights", {}),
+        "dialogue_metrics": final_state.get("dialogue_metrics", {}),
+        "evaluation_source": final_state.get("evaluation_source", "calibrated_heuristic"),
+        "node_trace": final_state.get("node_trace", []),
+    }
+
+
 @app.get("/api/analytics/{company_id}")
 async def get_analytics(company_id: str):
     """Return aggregate analytics for a given company.
@@ -791,6 +910,17 @@ async def get_analytics(company_id: str):
         else 0.0
     )
 
+    sentiment_scores = [
+        float(c["sentiment_score"])
+        for c in customers
+        if c.get("sentiment_score") is not None
+    ]
+    avg_sentiment_score = (
+        round(sum(sentiment_scores) / len(sentiment_scores), 3)
+        if sentiment_scores
+        else 0.0
+    )
+
     sentiment_breakdown = {
         "POSITIVE": sum(1 for c in customers if c.get("sentiment") == "POSITIVE"),
         "NEUTRAL": sum(1 for c in customers if c.get("sentiment") == "NEUTRAL"),
@@ -821,6 +951,7 @@ async def get_analytics(company_id: str):
         "call_initiated_count": call_initiated_count,
         "conversion_rate": conversion_rate,
         "avg_confidence": avg_confidence,
+        "avg_sentiment_score": avg_sentiment_score,
         "sentiment_breakdown": sentiment_breakdown,
         "total_calls": total_calls,
     }

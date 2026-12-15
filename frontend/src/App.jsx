@@ -158,9 +158,10 @@ function App() {
         }
         setAuthConnectionError(false);
       } catch (error) {
-        if (error.response?.status === 401) {
+        if (error.response?.status === 401 || error.response?.status === 404) {
           localStorage.removeItem('token');
           setUser(null);
+          setAuthConnectionError(false);
         } else {
           setAuthConnectionError(true);
         }
@@ -310,6 +311,7 @@ function App() {
   const handleLogout = () => {
     localStorage.removeItem('token');
     setUser(null);
+    setAuthConnectionError(false);
     setCompanies([]);
     setSelectedCompanyId('');
   };

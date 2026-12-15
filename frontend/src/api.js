@@ -161,4 +161,14 @@ export const deleteCustomer = async (customerId) => {
   return response.data;
 };
 
+export const reEvaluateCallLog = async (logId) => {
+  const response = await api.post(`/call-logs/${logId}/re-evaluate`);
+  return response.data;
+};
+
+export const simulateEvaluation = async (payload) => {
+  const response = await api.post('/agent/simulate', payload);
+  return response.data;
+};
+
 export default api;

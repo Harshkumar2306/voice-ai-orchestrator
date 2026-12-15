@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { getCallLogs } from '../api';
+import { getCallLogs, reEvaluateCallLog } from '../api';
 import {
   ScrollText,
   AlertCircle,
@@ -18,6 +18,8 @@ import {
   Phone,
   Loader2,
   Volume2,
+  GitBranch,
+  Tag,
 } from 'lucide-react';
 import SelectMenu from './SelectMenu';
 
@@ -72,6 +74,7 @@ const CallLogs = ({
   const [outcomeFilter, setOutcomeFilter] = useState('ALL');
   const [sentimentFilter, setSentimentFilter] = useState('ALL');
   const [copiedId, setCopiedId] = useState(null);
+  const [reEvaluatingId, setReEvaluatingId] = useState(null);
 
   const fetchCallLogs = useCallback(async (companyId) => {
     if (!companyId) return;
@@ -123,6 +126,23 @@ const CallLogs = ({
     navigator.clipboard.writeText(text);
     setCopiedId(logId);
     setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const handleReEvaluate = async (log) => {
+    if (!log?._id) return;
+    setReEvaluatingId(log._id);
+    try {
+      const data = await reEvaluateCallLog(log._id);
+      if (data?.call_log) {
+        setCallLogs((prev) =>
+          prev.map((item) => (item._id === log._id ? data.call_log : item))
+        );
+      }
+    } catch (err) {
+      console.error('Re-evaluation failed:', err);
+    } finally {
+      setReEvaluatingId(null);
+    }
   };
 
   const activeQuery = (searchTerm || globalSearch || '').trim().toLowerCase();
@@ -185,6 +205,22 @@ const CallLogs = ({
           </div>
 
           <div className="flex items-center gap-2">
+            {log._id && (
+              <button
+                type="button"
+                onClick={() => handleReEvaluate(log)}
+                disabled={reEvaluatingId === log._id}
+                title="Re-run 5-node LangGraph Sentiment & Confidence Scoring"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold v-input v-text-secondary hover:text-indigo-500 transition-colors disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`w-3 h-3 ${
+                    reEvaluatingId === log._id ? 'animate-spin text-indigo-500' : ''
+                  }`}
+                />
+                {reEvaluatingId === log._id ? 'Analyzing...' : 'Re-analyze'}
+              </button>
+            )}
             <span
               className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${getOutcomeBadge(
                 log.outcome
@@ -206,41 +242,85 @@ const CallLogs = ({
           </div>
         )}
 
-        {/* Sentiment & Confidence Diagnostics */}
+        {/* Sentiment Polarity & Calibrated Confidence Diagnostics */}
         {(log.sentiment || log.confidence_score !== undefined) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {log.sentiment && (
-              <div className="v-surface-muted rounded-xl p-3.5">
-                <p className="text-[10px] v-text-muted uppercase tracking-wider font-semibold mb-1">
-                  Detected Sentiment
-                </p>
-                <p
-                  className={`text-sm font-semibold ${
-                    log.sentiment === 'POSITIVE'
-                      ? 'text-emerald-600'
-                      : log.sentiment === 'NEGATIVE'
-                      ? 'text-rose-600'
-                      : 'v-text-secondary'
-                  }`}
-                >
-                  {log.sentiment === 'POSITIVE'
-                    ? 'Positive Tone'
-                    : log.sentiment === 'NEGATIVE'
-                    ? 'Negative Tone'
-                    : 'Neutral Tone'}
-                </p>
+              <div className="v-surface-muted rounded-xl p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[10px] v-text-muted uppercase tracking-wider font-semibold">
+                    Sentiment Polarity
+                  </p>
+                  {log.sentiment_trajectory && (
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full v-surface-elevated v-text-muted uppercase">
+                      {log.sentiment_trajectory}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <p
+                    className={`text-sm font-semibold ${
+                      log.sentiment === 'POSITIVE'
+                        ? 'text-emerald-600'
+                        : log.sentiment === 'NEGATIVE'
+                        ? 'text-rose-600'
+                        : 'v-text-secondary'
+                    }`}
+                  >
+                    {log.tone_label ||
+                      (log.sentiment === 'POSITIVE'
+                        ? 'Positive Tone'
+                        : log.sentiment === 'NEGATIVE'
+                        ? 'Negative Tone'
+                        : 'Neutral Tone')}
+                  </p>
+                  {log.sentiment_score !== undefined && (
+                    <span className="text-xs font-mono font-semibold v-text-primary tabular-nums">
+                      {log.sentiment_score >= 0 ? '+' : ''}
+                      {Number(log.sentiment_score).toFixed(2)}
+                    </span>
+                  )}
+                </div>
+                {log.sentiment_score !== undefined && (
+                  <div className="h-1.5 bg-slate-500/20 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        log.sentiment === 'POSITIVE'
+                          ? 'bg-emerald-500'
+                          : log.sentiment === 'NEGATIVE'
+                          ? 'bg-rose-500'
+                          : 'bg-slate-400'
+                      }`}
+                      style={{
+                        width: `${Math.round(((Number(log.sentiment_score) + 1) / 2) * 100)}%`,
+                      }}
+                    />
+                  </div>
+                )}
+                {log.sentiment_explanation && (
+                  <p className="text-[11px] v-text-muted leading-snug">
+                    {log.sentiment_explanation}
+                  </p>
+                )}
               </div>
             )}
 
             {log.confidence_score !== undefined && (
-              <div className="v-surface-muted rounded-xl p-3.5">
-                <div className="flex justify-between items-center mb-1.5">
+              <div className="v-surface-muted rounded-xl p-3.5 space-y-2">
+                <div className="flex justify-between items-center">
                   <p className="text-[10px] v-text-muted uppercase tracking-wider font-semibold">
-                    AI Confidence
+                    Calibrated Confidence
                   </p>
-                  <span className="text-xs font-semibold v-text-primary tabular-nums">
-                    {(log.confidence_score * 100).toFixed(0)}%
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {log.confidence_tier && (
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full v-surface-elevated v-text-muted">
+                        {log.confidence_tier}
+                      </span>
+                    )}
+                    <span className="text-xs font-semibold v-text-primary tabular-nums">
+                      {(log.confidence_score * 100).toFixed(0)}%
+                    </span>
+                  </div>
                 </div>
                 <div className="h-2 bg-slate-500/20 rounded-full overflow-hidden">
                   <div
@@ -259,21 +339,99 @@ const CallLogs = ({
                     }}
                   />
                 </div>
+                {log.score_breakdown && Object.keys(log.score_breakdown).length > 0 && (
+                  <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                    {[
+                      ['intent_clarity', 'Intent'],
+                      ['engagement_depth', 'Depth'],
+                      ['rubric_alignment', 'Rubric'],
+                      ['sentiment_alignment', 'Tone'],
+                    ].map(([k, lbl]) => {
+                      const v = log.score_breakdown[k];
+                      if (v === undefined) return null;
+                      return (
+                        <div key={k} className="text-[10px] flex items-center justify-between px-2 py-1 rounded-lg v-surface-elevated">
+                          <span className="v-text-muted">{lbl}</span>
+                          <span className="font-semibold v-text-primary tabular-nums">
+                            {Math.round(v * 100)}%
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
           </div>
         )}
 
-        {/* LangGraph Reasoning */}
+        {/* Extracted CRM Signals & Action */}
+        {log.extracted_insights &&
+          (log.extracted_insights.buying_signals?.length > 0 ||
+            log.extracted_insights.objections?.length > 0 ||
+            log.extracted_insights.recommended_next_action) && (
+            <div className="v-surface-muted rounded-xl p-3.5 space-y-2">
+              <p className="text-[10px] v-text-muted uppercase tracking-wider font-semibold flex items-center gap-1.5">
+                <Tag className="w-3 h-3 text-blue-500" />
+                Extracted Buying Signals &amp; Next Action
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {(log.extracted_insights.buying_signals || []).map((sig) => (
+                  <span
+                    key={sig}
+                    className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-500/12 text-emerald-600 border border-emerald-500/20"
+                  >
+                    + {sig}
+                  </span>
+                ))}
+                {(log.extracted_insights.objections || []).map((obj) => (
+                  <span
+                    key={obj}
+                    className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-rose-500/12 text-rose-600 border border-rose-500/20"
+                  >
+                    ! {obj}
+                  </span>
+                ))}
+              </div>
+              {log.extracted_insights.recommended_next_action && (
+                <p className="text-xs v-text-secondary">
+                  <span className="font-semibold v-text-primary">Next Step:</span>{' '}
+                  {log.extracted_insights.recommended_next_action}
+                </p>
+              )}
+            </div>
+          )}
+
+        {/* LangGraph Reasoning + Execution Trace */}
         {log.reasoning && (
-          <div className="bg-indigo-500/8 rounded-xl p-3.5 sm:p-4 border border-indigo-500/20">
-            <p className="text-[11px] text-indigo-500 uppercase tracking-wider font-semibold mb-1.5 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" />
-              LangGraph Forensic Reasoning
-            </p>
+          <div className="bg-indigo-500/8 rounded-xl p-3.5 sm:p-4 border border-indigo-500/20 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <p className="text-[11px] text-indigo-500 uppercase tracking-wider font-semibold flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5" />
+                LangGraph Forensic Reasoning
+              </p>
+              {log.evaluation_source && (
+                <span className="text-[10px] font-mono v-surface-elevated px-2 py-0.5 rounded-md v-text-muted">
+                  {log.evaluation_source}
+                </span>
+              )}
+            </div>
             <p className="text-xs sm:text-sm v-text-primary leading-relaxed font-medium">
               {log.reasoning}
             </p>
+            {Array.isArray(log.node_trace) && log.node_trace.length > 0 && (
+              <div className="pt-2 border-t border-indigo-500/15 flex flex-wrap items-center gap-1.5">
+                <GitBranch className="w-3 h-3 text-indigo-500 shrink-0" />
+                {log.node_trace.map((step, i) => (
+                  <span
+                    key={`${step.node}-${i}`}
+                    className="text-[10px] font-mono px-2 py-0.5 rounded-md v-surface-elevated v-text-secondary"
+                  >
+                    {i + 1}.{step.node}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

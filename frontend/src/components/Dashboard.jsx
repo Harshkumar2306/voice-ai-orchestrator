@@ -135,22 +135,22 @@ const AnimatedCounter = ({
   return (
     <button
       onClick={onClick}
-      className={`v-surface rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 group transition-all text-left w-full relative overflow-hidden ${
+      className={`v-surface rounded-2xl p-3 sm:p-3.5 flex items-center gap-2.5 group transition-all text-left w-full relative overflow-hidden ${
         isActive
           ? 'ring-2 ring-blue-500/40 border-blue-500/40 -translate-y-0.5'
           : 'hover:border-blue-400/40 hover:-translate-y-0.5'
       }`}
     >
       <div
-        className={`w-10 h-10 rounded-xl ${bgColor} flex items-center justify-center ${color} shrink-0 group-hover:scale-105 transition-transform`}
+        className={`w-9 h-9 rounded-xl ${bgColor} flex items-center justify-center ${color} shrink-0 group-hover:scale-105 transition-transform`}
       >
-        <Icon className="w-5 h-5" />
+        <Icon className="w-4 h-4" />
       </div>
       <div className="min-w-0 flex-1">
         <p className="font-display text-lg sm:text-xl font-semibold v-text-primary tracking-tight leading-tight tabular-nums">
           {displayValue}
         </p>
-        <p className="text-[11px] sm:text-xs v-text-muted font-medium truncate mt-0.5">
+        <p className="text-[11px] v-text-muted font-medium whitespace-nowrap mt-0.5">
           {label}
         </p>
       </div>
@@ -1380,33 +1380,48 @@ const Dashboard = ({
                   selectedLead.sentiment ||
                   selectedLead.review_notes) && (
                   <div className="p-3.5 sm:p-4 bg-indigo-500/8 border border-indigo-500/20 rounded-xl space-y-3">
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-[11px] uppercase font-semibold text-indigo-500 flex items-center gap-1.5 tracking-wider">
                         <Sparkles className="w-3.5 h-3.5" /> LangGraph AI Insights
                       </span>
-                      {selectedLead.sentiment && (
-                        <span
-                          className={`text-xs font-medium px-2.5 py-0.5 rounded-full border ${
-                            selectedLead.sentiment === 'POSITIVE'
-                              ? 'bg-emerald-500/12 text-emerald-600 border-emerald-500/25'
+                      <div className="flex items-center gap-1.5">
+                        {selectedLead.sentiment && (
+                          <span
+                            className={`text-xs font-medium px-2.5 py-0.5 rounded-full border ${
+                              selectedLead.sentiment === 'POSITIVE'
+                                ? 'bg-emerald-500/12 text-emerald-600 border-emerald-500/25'
+                                : selectedLead.sentiment === 'NEGATIVE'
+                                ? 'bg-rose-500/12 text-rose-600 border-rose-500/25'
+                                : 'v-surface-muted v-text-secondary border-slate-500/20'
+                            }`}
+                          >
+                            {selectedLead.tone_label
+                              ? `${selectedLead.tone_label}${
+                                  selectedLead.sentiment_score !== undefined
+                                    ? ` (${selectedLead.sentiment_score >= 0 ? '+' : ''}${Number(
+                                        selectedLead.sentiment_score
+                                      ).toFixed(2)})`
+                                    : ''
+                                }`
+                              : selectedLead.sentiment === 'POSITIVE'
+                              ? 'Positive'
                               : selectedLead.sentiment === 'NEGATIVE'
-                              ? 'bg-rose-500/12 text-rose-600 border-rose-500/25'
-                              : 'v-surface-muted v-text-secondary border-slate-500/20'
-                          }`}
-                        >
-                          {selectedLead.sentiment === 'POSITIVE'
-                            ? 'Positive'
-                            : selectedLead.sentiment === 'NEGATIVE'
-                            ? 'Negative'
-                            : 'Neutral'}
-                        </span>
-                      )}
+                              ? 'Negative'
+                              : 'Neutral'}
+                          </span>
+                        )}
+                        {selectedLead.confidence_tier && (
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full v-surface-elevated v-text-muted uppercase">
+                            {selectedLead.confidence_tier} Conf
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {selectedLead.confidence_score !== undefined && (
-                      <div>
-                        <div className="flex justify-between text-xs v-text-secondary font-medium mb-1">
-                          <span>Evaluation Confidence</span>
+                      <div className="space-y-2">
+                        <div className="flex justify-between text-xs v-text-secondary font-medium">
+                          <span>Calibrated Confidence</span>
                           <span className="font-semibold v-text-primary tabular-nums">
                             {(selectedLead.confidence_score * 100).toFixed(0)}%
                           </span>
@@ -1428,12 +1443,49 @@ const Dashboard = ({
                             }}
                           />
                         </div>
+
+                        {selectedLead.score_breakdown &&
+                          Object.keys(selectedLead.score_breakdown).length > 0 && (
+                            <div className="grid grid-cols-2 gap-2 pt-1">
+                              {[
+                                ['intent_clarity', 'Intent Clarity'],
+                                ['engagement_depth', 'Dialogue Depth'],
+                                ['rubric_alignment', 'Rubric Match'],
+                                ['sentiment_alignment', 'Tone Alignment'],
+                              ].map(([key, label]) => {
+                                const val = selectedLead.score_breakdown[key];
+                                if (val === undefined) return null;
+                                return (
+                                  <div key={key} className="v-surface-elevated rounded-lg px-2.5 py-1.5">
+                                    <div className="flex justify-between text-[10px] v-text-muted mb-1">
+                                      <span>{label}</span>
+                                      <span className="font-semibold v-text-primary tabular-nums">
+                                        {Math.round(val * 100)}%
+                                      </span>
+                                    </div>
+                                    <div className="h-1 bg-slate-500/15 rounded-full overflow-hidden">
+                                      <div
+                                        className="h-full rounded-full bg-indigo-500"
+                                        style={{ width: `${Math.round(val * 100)}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
                       </div>
                     )}
 
                     {selectedLead.review_notes && (
                       <div className="v-surface-elevated p-3 rounded-xl text-xs v-text-secondary leading-relaxed">
                         {selectedLead.review_notes}
+                      </div>
+                    )}
+
+                    {selectedLead.extracted_insights?.recommended_next_action && (
+                      <div className="text-[11px] text-indigo-600 font-medium px-2.5 py-2 rounded-lg bg-indigo-500/10 border border-indigo-500/15">
+                        Next Step: {selectedLead.extracted_insights.recommended_next_action}
                       </div>
                     )}
                   </div>

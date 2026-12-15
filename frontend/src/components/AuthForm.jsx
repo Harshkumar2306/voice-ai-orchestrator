@@ -110,7 +110,7 @@ const AuthForm = ({ onAuthSuccess }) => {
             </h2>
 
             <p className="text-sm text-slate-300 leading-relaxed max-w-md">
-              Launch outbound Vapi phone campaigns, test prompts via browser WebRTC, and route every conversation through a 4-node LangGraph evaluation engine.
+              Launch outbound Vapi phone campaigns, test prompts via browser WebRTC, and route every conversation through a 5-node forensic LangGraph evaluation engine.
             </p>
 
             {/* Acoustic Telemetry Preview Card */}

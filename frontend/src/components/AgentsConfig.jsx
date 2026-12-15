@@ -118,7 +118,7 @@ const AgentsConfig = ({
             )}
           </div>
           <p className="text-xs sm:text-sm v-text-muted mt-0.5 leading-relaxed">
-            Author dynamic tenant system prompts and inspect the 4-node LangGraph evaluation architecture.
+            Author dynamic tenant system prompts and inspect the 5-node LangGraph evaluation architecture.
           </p>
         </div>
 
@@ -283,13 +283,17 @@ const AgentsConfig = ({
                 </h3>
               </div>
               <span className="text-[11px] v-text-muted hidden sm:inline">
-                Click any node to inspect architecture
+                Click any node or run a live dry-run test below
               </span>
             </div>
             <p className="text-xs v-text-muted mb-3.5 max-w-2xl">
-              Autonomous 4-node evaluation pipeline with pre-node sentiment isolation, multi-layer fallback extraction, and a 0.60 confidence threshold gate.
+              Autonomous 5-node forensic pipeline combining turn segmentation, prospect-isolated sentiment polarity, rubric evaluation, calibrated confidence breakdown, and a 0.60 HITL safety gate.
             </p>
-            <PipelineVisualizer />
+            <PipelineVisualizer
+              companyId={selectedCompanyId}
+              companyName={selectedCompany?.name}
+              systemInstructions={instructions}
+            />
           </div>
         </div>
       )}
