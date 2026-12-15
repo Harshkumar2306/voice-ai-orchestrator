@@ -324,6 +324,23 @@ function App() {
     setAuthConnectionError(false);
     setCompanies([]);
     setSelectedCompanyId('');
+    setNotifications([]);
+    setSearchQuery('');
+    setLastWsEvent(null);
+    setActiveTab('campaigns');
+    setShowNotifications(false);
+    setShowProfile(false);
+    setShowSettings(false);
+    setShowProfileModal(false);
+    setShowBillingModal(false);
+    setShowNewCompanyModal(false);
+    setShowMobileMenu(false);
+    setIsChangingPassword(false);
+    setOldPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPasswordError('');
+    setPasswordSuccess('');
   };
 
   const handleSearch = (e) => {
@@ -903,7 +920,7 @@ function App() {
         <aside className="hidden lg:flex w-60 flex-col justify-between shrink-0 gap-4">
           <div className="space-y-4">
             {/* Tenant Space Card */}
-            <div className="v-surface rounded-2xl p-3 space-y-2.5">
+            <div className="v-surface rounded-2xl p-3 space-y-2.5 relative z-20">
               <div className="flex items-center justify-between px-0.5">
                 <span className="text-[10px] font-semibold uppercase tracking-wider v-text-muted flex items-center gap-1.5">
                   <Building2 className="w-3 h-3 text-blue-500" /> Workspace
@@ -1175,14 +1192,24 @@ function App() {
       {showProfileModal && (
         <div
           className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-fade-in"
-          onClick={() => setShowProfileModal(false)}
+          onClick={() => {
+            setShowProfileModal(false);
+            setIsChangingPassword(false);
+            setPasswordError('');
+            setPasswordSuccess('');
+          }}
         >
           <div
             className="w-full max-w-md p-6 rounded-2xl v-surface-elevated relative"
             onClick={(e) => e.stopPropagation()}
           >
             <button
-              onClick={() => setShowProfileModal(false)}
+              onClick={() => {
+                setShowProfileModal(false);
+                setIsChangingPassword(false);
+                setPasswordError('');
+                setPasswordSuccess('');
+              }}
               className="absolute top-4 right-4 p-1.5 rounded-lg v-text-muted v-row-hover"
             >
               <X className="w-5 h-5" />
@@ -1270,7 +1297,14 @@ function App() {
                   <div className="flex gap-2 pt-1">
                     <button
                       type="button"
-                      onClick={() => setIsChangingPassword(false)}
+                      onClick={() => {
+                        setIsChangingPassword(false);
+                        setOldPassword('');
+                        setNewPassword('');
+                        setConfirmPassword('');
+                        setPasswordError('');
+                        setPasswordSuccess('');
+                      }}
                       className="flex-1 py-2 px-3 v-surface-muted rounded-xl text-xs font-semibold v-text-secondary"
                     >
                       Cancel
@@ -1326,7 +1360,7 @@ function App() {
               </div>
               <div className="flex justify-between items-center pt-2">
                 <span className="v-text-muted">LangGraph Pipeline Nodes</span>
-                <span className="font-semibold text-emerald-500">4 Nodes + Fallbacks</span>
+                <span className="font-semibold text-emerald-500">5 Nodes + Fallbacks</span>
               </div>
               <div className="flex justify-between items-center pt-2">
                 <span className="v-text-muted">Real-Time Sync</span>

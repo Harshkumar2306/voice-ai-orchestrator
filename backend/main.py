@@ -617,7 +617,7 @@ async def register(req: RegisterRequest):
     
     # Generate token
     access_token = create_access_token(data={"sub": norm_email, "id": str(result.inserted_id)})
-    return {"access_token": access_token, "token_type": "bearer", "user": {"full_name": user_data["full_name"], "email": norm_email, "role": "Admin", "settings": user_data["settings"]}}
+    return {"access_token": access_token, "token_type": "bearer", "user": {"id": str(result.inserted_id), "full_name": user_data["full_name"], "email": norm_email, "role": "Admin", "settings": user_data["settings"]}}
 
 @app.post("/api/auth/login")
 async def login(req: LoginRequest):

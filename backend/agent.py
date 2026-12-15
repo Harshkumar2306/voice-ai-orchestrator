@@ -202,6 +202,12 @@ VOICEMAIL_CUES = [
     "reached the voicemail", "record your message", "please leave your message",
 ]
 
+HESITATION_CUES = [
+    "maybe", "not sure", "unsure", "call me back", "call back later", "call later",
+    "next year", "next quarter", "think about it", "let me think",
+    "just browsing", "just looking", "might consider", "depends", "not decided",
+]
+
 
 def _normalize_unit_score(value: Any, default: float = 0.5) -> float:
     """Coerce numeric inputs (including 0-100 percentages) into [0.0, 1.0]."""
@@ -584,48 +590,74 @@ def _calibrate_confidence(
     company_instructions: str,
     dialogue_metrics: dict[str, Any],
     extracted_insights: dict[str, Any],
+    from_llm: bool = False,
 ) -> tuple[float, dict[str, float], str]:
     """
-    Deterministically calibrate confidence using dialogue depth, intent clarity,
-    tenant rubric coverage, and sentiment agreement. Prevents uncalibrated LLM
-    0% / 99% hallucinations on empty calls or strong signals.
+    Continuously calibrate confidence across 14%-97% using evidence signals,
+    hesitation detection, dialogue depth, tenant rubric coverage, and sentiment match.
     """
     call_quality_flag = dialogue_metrics.get("call_quality_flag", "ENGAGED")
     prospect_words = dialogue_metrics.get("prospect_word_count", 0)
     prospect_turns = dialogue_metrics.get("prospect_turns", 0)
+    lower_prospect = (prospect_text or "").lower()
 
-    if call_quality_flag in ("VOICEMAIL_OR_IVR", "NO_PROSPECT_RESPONSE"):
+    if call_quality_flag == "NO_PROSPECT_RESPONSE":
         breakdown = {
-            "intent_clarity": 0.15,
-            "engagement_depth": 0.10,
-            "rubric_alignment": 0.15,
-            "sentiment_alignment": 0.40,
+            "intent_clarity": 0.10,
+            "engagement_depth": 0.05,
+            "rubric_alignment": 0.10,
+            "sentiment_alignment": 0.35,
         }
-        return 0.25, breakdown, "LOW"
+        return 0.14, breakdown, "LOW"
 
-    # 1. Engagement Depth (0.45 - 0.96 based on real prospect speech & turns)
-    if prospect_words >= 30 and prospect_turns >= 3:
-        engagement_depth = 0.94
-    elif prospect_words >= 14 and prospect_turns >= 2:
-        engagement_depth = 0.80
-    elif prospect_words >= 6:
-        engagement_depth = 0.64
-    else:
-        engagement_depth = 0.42
+    if call_quality_flag == "VOICEMAIL_OR_IVR":
+        breakdown = {
+            "intent_clarity": 0.16,
+            "engagement_depth": 0.12,
+            "rubric_alignment": 0.15,
+            "sentiment_alignment": 0.45,
+        }
+        return 0.24, breakdown, "LOW"
 
-    # Hard refusal often happens in a single short sentence — don't unfairly penalize clear opt-outs
-    if status == LeadStatus.NOT_INTERESTED and extracted_insights.get("objections"):
-        engagement_depth = max(engagement_depth, 0.76)
+    # 1. Continuous Engagement Depth (0.35 - 0.98)
+    word_factor = min(1.0, (prospect_words / 28.0) ** 0.75) if prospect_words > 0 else 0.0
+    turn_factor = min(1.0, prospect_turns / 3.0) if prospect_turns > 0 else 0.0
+    engagement_depth = min(0.98, 0.35 + 0.42 * word_factor + 0.21 * turn_factor)
 
-    # 2. Intent Clarity
-    has_buying = len(extracted_insights.get("buying_signals", [])) > 0
-    has_refusal = len(extracted_insights.get("objections", [])) > 0
+    objections = extracted_insights.get("objections") or []
+    buying_signals = extracted_insights.get("buying_signals") or []
+    key_details = extracted_insights.get("key_details") or {}
+    hesitation_hits = sum(1 for cue in HESITATION_CUES if cue in lower_prospect)
+
+    # Clear opt-outs rarely span multiple turns — give fair depth credit for firm refusals
+    if status == LeadStatus.NOT_INTERESTED and objections:
+        engagement_depth = max(engagement_depth, 0.78)
+
+    # 2. Granular Intent Clarity
     if status == LeadStatus.QUALIFIED:
-        intent_clarity = max(raw_confidence, 0.84 if has_buying else 0.72)
+        det_intent = (
+            0.66
+            + 0.065 * min(3, len(buying_signals))
+            + 0.045 * min(3, len(key_details))
+            - 0.11 * min(2, hesitation_hits)
+        )
+        intent_clarity = (
+            max(0.45, min(0.97, 0.60 * det_intent + 0.40 * raw_confidence))
+            if from_llm and raw_confidence > 0
+            else max(0.45, min(0.97, det_intent))
+        )
     elif status == LeadStatus.NOT_INTERESTED:
-        intent_clarity = max(raw_confidence, 0.88 if has_refusal else 0.74)
+        det_intent = 0.72 + 0.10 * min(2, len(objections)) + (0.04 if abs(sentiment_score) >= 0.5 else 0.0)
+        intent_clarity = (
+            max(0.55, min(0.96, 0.60 * det_intent + 0.40 * raw_confidence))
+            if from_llm and raw_confidence > 0
+            else max(0.55, min(0.96, det_intent))
+        )
     else:
-        intent_clarity = min(raw_confidence if raw_confidence > 0 else 0.50, 0.56)
+        det_intent = 0.42 + 0.05 * min(2, len(buying_signals)) - 0.06 * min(2, hesitation_hits)
+        if prospect_words >= 12:
+            det_intent += 0.06
+        intent_clarity = max(0.28, min(0.57, det_intent))
 
     # 3. Tenant Rubric Alignment
     rubric_alignment = _compute_rubric_alignment(prospect_text, summary, company_instructions)
@@ -633,31 +665,32 @@ def _calibrate_confidence(
     # 4. Sentiment Agreement
     if status == LeadStatus.QUALIFIED:
         if sentiment == "POSITIVE":
-            sentiment_alignment = 0.90 + min(0.10, max(0.0, sentiment_score * 0.10))
+            sentiment_alignment = 0.86 + min(0.12, max(0.0, sentiment_score * 0.12))
         elif sentiment == "NEUTRAL":
-            sentiment_alignment = 0.70
+            sentiment_alignment = 0.68
         else:
-            sentiment_alignment = 0.30
+            sentiment_alignment = 0.28
     elif status == LeadStatus.NOT_INTERESTED:
-        sentiment_alignment = 0.92 if sentiment == "NEGATIVE" else 0.68
+        sentiment_alignment = (0.86 + min(0.12, abs(sentiment_score) * 0.12)) if sentiment == "NEGATIVE" else 0.65
     else:
-        sentiment_alignment = 0.55
+        sentiment_alignment = 0.52 if sentiment == "NEUTRAL" else 0.44
 
     calibrated = (
-        0.38 * intent_clarity
+        0.40 * intent_clarity
         + 0.22 * engagement_depth
-        + 0.22 * rubric_alignment
+        + 0.20 * rubric_alignment
         + 0.18 * sentiment_alignment
     )
 
-    # Anchor close to semantic model confidence when semantic model provided high/reasonable certainty
-    if raw_confidence > 0.0:
-        calibrated = 0.55 * calibrated + 0.45 * raw_confidence
+    if from_llm and raw_confidence > 0.0:
+        calibrated = 0.65 * calibrated + 0.35 * raw_confidence
 
-    if call_quality_flag == "BRIEF" and not has_refusal and not has_buying:
+    if call_quality_flag == "BRIEF" and not objections and len(buying_signals) < 2:
         calibrated = min(calibrated, 0.54)
+    if hesitation_hits >= 1 and not key_details and len(buying_signals) <= 1:
+        calibrated = min(calibrated, 0.56)
 
-    calibrated = round(max(0.12, min(0.98, calibrated)), 3)
+    calibrated = round(max(0.14, min(0.97, calibrated)), 3)
 
     breakdown = {
         "intent_clarity": round(intent_clarity, 3),
@@ -728,9 +761,23 @@ def _heuristic_evaluate(
     # Also check positive negation-aware intent phrases in prospect speech
     p_score, p_pos, _ = _score_prospect_polarity(prospect_text)
 
+    hesitation_hits = [cue for cue in HESITATION_CUES if cue in lower_prospect]
+
     if matched_signals and detected_sentiment != "NEGATIVE":
-        intent_desc = ", ".join(matched_signals[:4])
+        # If heavily hesitant with only 1 weak signal and no concrete details, flag for review
         insights = _extract_insights_deterministic(prospect_text, summary, LeadStatus.QUALIFIED)
+        if hesitation_hits and len(matched_signals) <= 1 and not insights.get("key_details"):
+            insights_rev = _extract_insights_deterministic(prospect_text, summary, LeadStatus.NEEDS_REVIEW)
+            return (
+                EvaluationResult(
+                    status=LeadStatus.NEEDS_REVIEW,
+                    reasoning=f"Prospect expressed hesitant interest ({hesitation_hits[0]}) without firm criteria; flagged for follow-up.",
+                    confidence_score=0.52,
+                    sentiment=SentimentLabel.NEUTRAL if detected_sentiment != "POSITIVE" else SentimentLabel.POSITIVE,
+                ),
+                insights_rev,
+            )
+        intent_desc = ", ".join(matched_signals[:4])
         return (
             EvaluationResult(
                 status=LeadStatus.QUALIFIED,
@@ -1055,6 +1102,7 @@ async def evaluation_node(state: AgentState) -> AgentState:
                 company_instructions,
                 dialogue_metrics,
                 insights,
+                from_llm=True,
             )
 
             trace.append({

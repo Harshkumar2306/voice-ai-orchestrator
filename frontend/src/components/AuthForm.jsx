@@ -228,8 +228,20 @@ const AuthForm = ({ onAuthSuccess }) => {
                 </button>
               </div>
               <p className="text-[11px] v-text-secondary">
-                Copy this password, sign in below, and update it from My Profile.
+                Copy this password or jump straight to Sign In with it pre-filled.
               </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setFormData((prev) => ({ ...prev, password: tempPassword }));
+                  setIsResettingPassword(false);
+                  setIsLogin(true);
+                  setError('');
+                }}
+                className="mt-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+              >
+                Use Temp Password &amp; Sign In
+              </button>
             </div>
           )}
 
