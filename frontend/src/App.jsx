@@ -252,6 +252,7 @@ function App() {
 
     let ws;
     let reconnectTimeout;
+    let heartbeatInterval;
     let attempt = 0;
     let isDisposed = false;
 
@@ -266,9 +267,16 @@ function App() {
       ws.onopen = () => {
         attempt = 0;
         setWsStatus('connected');
+        clearInterval(heartbeatInterval);
+        heartbeatInterval = setInterval(() => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send('ping');
+          }
+        }, 30000);
       };
 
       ws.onmessage = (event) => {
+        if (event.data === 'pong') return;
         try {
           const data = JSON.parse(event.data);
           if (data.type === 'lead_updated') {
@@ -283,6 +291,7 @@ function App() {
       };
 
       ws.onclose = () => {
+        clearInterval(heartbeatInterval);
         if (isDisposed) return;
         setWsStatus('connecting');
         const httpHealthUrl = apiUrl.replace(/\/+$/, '') + '/health';
@@ -301,6 +310,7 @@ function App() {
     return () => {
       isDisposed = true;
       clearTimeout(reconnectTimeout);
+      clearInterval(heartbeatInterval);
       if (ws) {
         ws.onclose = null;
         ws.close();

@@ -38,6 +38,7 @@ import {
 import {
   getCustomers,
   triggerCampaign,
+  callSingleCustomer,
   getAnalytics,
   exportLeadsCsv,
   addCustomer,
@@ -339,6 +340,11 @@ const Dashboard = ({
       instance.off('call-start', onCallStart);
       instance.off('call-end', onCallEnd);
       instance.off('error', onError);
+      try {
+        instance.stop?.();
+      } catch {
+        // Ignore cleanup stop errors when call was already inactive
+      }
     };
   }, [fetchCustomers, fetchAnalytics]);
 
@@ -532,6 +538,26 @@ const Dashboard = ({
       setTimeout(() => setStatusFeedback(''), 2500);
     } catch {
       setError('Failed to update lead status');
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
+
+  const handleDialSingleLead = async (lead) => {
+    if (!lead?._id) return;
+    setUpdatingStatus(true);
+    setStatusFeedback('');
+    try {
+      await callSingleCustomer(lead._id);
+      setSelectedLead((prev) =>
+        prev ? { ...prev, status: 'CALL_INITIATED', last_call_error: null } : prev
+      );
+      setStatusFeedback('Outbound phone call triggered');
+      setTimeout(() => setStatusFeedback(''), 3000);
+      await fetchCustomers(selectedCompanyId);
+      await fetchAnalytics(selectedCompanyId);
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Failed to trigger outbound call for lead');
     } finally {
       setUpdatingStatus(false);
     }
@@ -1378,7 +1404,8 @@ const Dashboard = ({
                 {/* LangGraph AI Card */}
                 {(selectedLead.confidence_score !== undefined ||
                   selectedLead.sentiment ||
-                  selectedLead.review_notes) && (
+                  selectedLead.review_notes ||
+                  selectedLead.last_call_error) && (
                   <div className="p-3.5 sm:p-4 bg-indigo-500/8 border border-indigo-500/20 rounded-xl space-y-3">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-[11px] uppercase font-semibold text-indigo-500 flex items-center gap-1.5 tracking-wider">
@@ -1477,6 +1504,12 @@ const Dashboard = ({
                       </div>
                     )}
 
+                    {selectedLead.last_call_error && (
+                      <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs text-rose-500 font-medium">
+                        Call Failure: {selectedLead.last_call_error}
+                      </div>
+                    )}
+
                     {selectedLead.review_notes && (
                       <div className="v-surface-elevated p-3 rounded-xl text-xs v-text-secondary leading-relaxed">
                         {selectedLead.review_notes}
@@ -1491,19 +1524,32 @@ const Dashboard = ({
                   </div>
                 )}
 
-                {selectedLead.status !== 'PENDING' && onInspectTranscript && (
-                  <button
-                    onClick={() => {
-                      const target = selectedLead;
-                      setSelectedLead(null);
-                      onInspectTranscript(target);
-                    }}
-                    className="w-full py-2 px-3 rounded-xl v-surface-muted v-row-hover text-xs font-semibold text-blue-500 flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <span>Open Call Transcript in Logs</span>
-                    <ArrowUpRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {selectedLead.status !== 'PENDING' && onInspectTranscript && (
+                    <button
+                      onClick={() => {
+                        const target = selectedLead;
+                        setSelectedLead(null);
+                        onInspectTranscript(target);
+                      }}
+                      className="flex-1 py-2 px-3 rounded-xl v-surface-muted v-row-hover text-xs font-semibold text-blue-500 flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <span>Open Call Transcript</span>
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {['PENDING', 'FAILED', 'NEEDS_REVIEW'].includes(selectedLead.status) && (
+                    <button
+                      type="button"
+                      disabled={updatingStatus}
+                      onClick={() => handleDialSingleLead(selectedLead)}
+                      className="flex-1 py-2 px-3 rounded-xl bg-blue-500/12 text-blue-600 border border-blue-500/25 hover:bg-blue-500/20 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-45"
+                    >
+                      <PhoneForwarded className="w-3.5 h-3.5" />
+                      <span>Dial Phone (Vapi)</span>
+                    </button>
+                  )}
+                </div>
 
                 {/* Operator Resolution Note */}
                 <div className="pt-1">

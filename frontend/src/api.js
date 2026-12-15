@@ -96,6 +96,11 @@ export const triggerCampaign = async (companyId) => {
   return response.data;
 };
 
+export const callSingleCustomer = async (customerId) => {
+  const response = await api.post(`/customers/${customerId}/call`);
+  return response.data;
+};
+
 export const getCallLogs = async (companyId) => {
   const response = await api.get(`/call-logs/${companyId}`);
   return response.data;

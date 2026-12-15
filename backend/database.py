@@ -15,9 +15,26 @@ if "localhost" in MONGODB_URI:
     client = AsyncMongoMockClient()
 else:
     from motor.motor_asyncio import AsyncIOMotorClient
-    client = AsyncIOMotorClient(MONGODB_URI)
+    client = AsyncIOMotorClient(
+        MONGODB_URI,
+        serverSelectionTimeoutMS=10000,
+        connectTimeoutMS=10000,
+        retryWrites=True,
+    )
 
 db = client[DB_NAME]
+
+
+async def ensure_indexes():
+    """Create non-blocking query indexes for fast tenant & webhook lookups."""
+    try:
+        await db.customers.create_index("company_id")
+        await db.call_logs.create_index("customer_id")
+        await db.call_logs.create_index("vapi_call_id")
+        await db.users.create_index("email")
+        await db.notifications.create_index([("user_id", 1), ("created_at", -1)])
+    except Exception as e:
+        print(f"[database] Index creation skipped/warning: {e}")
 
 
 async def seed_database():
@@ -26,6 +43,7 @@ async def seed_database():
     Each customer now includes an ``email`` and ``created_at`` field.
     Five realistic customers are seeded per company.
     """
+    await ensure_indexes()
     companies_count = await db.companies.count_documents({})
     if companies_count == 0:
         print("Seeding database...")
