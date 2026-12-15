@@ -1,6 +1,7 @@
 import os
 import json
 import re
+from datetime import datetime
 from typing import TypedDict, Literal, Optional
 from langgraph.graph import StateGraph, START, END
 from langchain_openai import ChatOpenAI
@@ -152,7 +153,9 @@ def _heuristic_evaluate(
         "buy", "buying", "purchase", "purchasing", "invest", "investment",
         "acre", "acres", "land", "plot", "house", "villa", "apartment", "flat",
         "commercial", "residential", "property", "budget", "looking to buy",
-        "interested in purchasing", "thinking to buy"
+        "interested in purchasing", "thinking to buy",
+        "pre-approval", "refinance", "mortgage", "loan", "demo", "schedule",
+        "pricing", "quote", "trial", "walkthrough"
     ]
     matched_cues = [cue for cue in buying_cues if cue in text]
     if matched_cues:
@@ -403,16 +406,21 @@ async def confidence_check_node(state: AgentState) -> AgentState:
 
 async def state_update_node(state: AgentState) -> AgentState:
     """
-    Persist the evaluated status, confidence score, and sentiment back to
-    MongoDB so the dashboard reflects the latest outcome.
+    Persist the evaluated status, confidence score, sentiment, and AI reasoning
+    back to MongoDB so the dashboard reflects the latest outcome.
     """
     customer_id = state["customer_id"]
     status_outcome = state.get("status_outcome", LeadStatus.NEEDS_REVIEW)
     status_val = status_outcome.value if hasattr(status_outcome, "value") else str(status_outcome)
+    now = datetime.utcnow()
 
     print(f"[state_update_node] Updating customer {customer_id} → {status_val}")
 
     try:
+        if not ObjectId.is_valid(customer_id):
+            print(f"[state_update_node] Invalid customer ObjectId: {customer_id}")
+            return state
+
         await db.customers.update_one(
             {"_id": ObjectId(customer_id)},
             {
@@ -420,6 +428,8 @@ async def state_update_node(state: AgentState) -> AgentState:
                     "status": status_val,
                     "confidence_score": state.get("confidence_score", 0.0),
                     "sentiment": state.get("sentiment", "NEUTRAL"),
+                    "review_notes": state.get("reasoning", ""),
+                    "evaluated_at": now,
                 }
             },
         )
@@ -438,6 +448,7 @@ async def state_update_node(state: AgentState) -> AgentState:
                         "reasoning": state.get("reasoning", ""),
                         "confidence_score": state.get("confidence_score", 0.0),
                         "sentiment": state.get("sentiment", "NEUTRAL"),
+                        "evaluated_at": now,
                     }
                 },
             )

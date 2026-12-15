@@ -25,20 +25,20 @@ api.interceptors.response.use(
     const config = error.config;
     if (!config) return Promise.reject(error);
 
-    // Only retry for server wake-up errors (network error, timeout, or 502/503/504)
-    const isColdStartError = 
-      !error.response || 
+    const isColdStartError =
+      !error.response ||
       [502, 503, 504, 524].includes(error.response?.status) ||
       error.code === 'ECONNABORTED' ||
       error.message?.includes('Network Error');
 
     config.__retryCount = config.__retryCount || 0;
 
-    // Retry up to 3 times
     if (isColdStartError && config.__retryCount < 3) {
       config.__retryCount += 1;
       const delay = config.__retryCount * 2000;
-      console.warn(`[ColdStart] Cloud server waking up. Retrying request (${config.__retryCount}/3) in ${delay}ms...`);
+      console.warn(
+        `[ColdStart] Cloud server waking up. Retrying request (${config.__retryCount}/3) in ${delay}ms...`
+      );
       await new Promise((resolve) => setTimeout(resolve, delay));
       return api(config);
     }
@@ -51,7 +51,7 @@ export const healthCheck = async () => {
   try {
     const response = await api.get('/health', { timeout: 15000 });
     return response.data;
-  } catch (e) {
+  } catch {
     return null;
   }
 };
@@ -81,6 +81,11 @@ export const getCompanies = async () => {
   return response.data;
 };
 
+export const createCompany = async (name, instructions) => {
+  const response = await api.post('/companies', { name, instructions });
+  return response.data;
+};
+
 export const getCustomers = async (companyId) => {
   const response = await api.get(`/customers/${companyId}`);
   return response.data;
@@ -100,6 +105,7 @@ export const getAnalytics = async (companyId) => {
   const response = await api.get(`/analytics/${companyId}`);
   return response.data;
 };
+
 export const updateSettings = async (settingsData) => {
   const response = await api.put('/auth/me/settings', settingsData);
   return response.data;
@@ -140,6 +146,11 @@ export const addCustomer = async (customerData) => {
   return response.data;
 };
 
+export const bulkAddCustomers = async (companyId, customers) => {
+  const response = await api.post('/customers/bulk', { company_id: companyId, customers });
+  return response.data;
+};
+
 export const updateCustomerStatus = async (customerId, status, notes = null) => {
   const response = await api.patch(`/customers/${customerId}/status`, { status, notes });
   return response.data;
@@ -151,4 +162,3 @@ export const deleteCustomer = async (customerId) => {
 };
 
 export default api;
-

@@ -1,120 +1,122 @@
-import React, { useState, useEffect } from 'react';
-import { getCompanies, getCallLogs } from '../api';
-import { 
-  ScrollText, AlertCircle, Clock, ChevronDown, ChevronUp, User, 
-  Building2, MessageSquareText, Search, Filter, Sparkles, Copy, 
-  Check, RefreshCw, Phone, BarChart2, Loader2
+import { useState, useEffect, useCallback } from 'react';
+import { getCallLogs } from '../api';
+import {
+  ScrollText,
+  AlertCircle,
+  Clock,
+  ChevronDown,
+  ChevronUp,
+  User,
+  Bot,
+  Building2,
+  MessageSquareText,
+  Search,
+  Sparkles,
+  Copy,
+  Check,
+  RefreshCw,
+  Phone,
+  Loader2,
+  Volume2,
 } from 'lucide-react';
+import SelectMenu from './SelectMenu';
 
-const CallLogs = () => {
-  const [companies, setCompanies] = useState([]);
-  const [selectedCompanyId, setSelectedCompanyId] = useState('');
+const parseTranscriptTurns = (transcript = '') => {
+  if (!transcript || !transcript.trim()) return null;
+  const lines = transcript
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const turns = [];
+  for (const line of lines) {
+    const match = line.match(
+      /^(AI|Assistant|Bot|Agent|User|Customer|Prospect|Human)\s*:\s*(.*)$/i
+    );
+    if (match) {
+      const speakerRaw = match[1].toLowerCase();
+      const isAi = ['ai', 'assistant', 'bot', 'agent'].includes(speakerRaw);
+      turns.push({
+        speaker: isAi ? 'AI Agent' : 'Prospect',
+        isAi,
+        text: match[2],
+      });
+    } else if (turns.length > 0) {
+      turns[turns.length - 1].text += ` ${line}`;
+    } else {
+      return null;
+    }
+  }
+  return turns.length > 0 ? turns : null;
+};
+
+const formatCallDuration = (seconds) => {
+  if (seconds === undefined || seconds === null) return null;
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+};
+
+const CallLogs = ({
+  companies = [],
+  selectedCompanyId = '',
+  onSelectCompany,
+  globalSearch = '',
+  lastWsEvent = null,
+}) => {
   const [callLogs, setCallLogs] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [expandedLog, setExpandedLog] = useState(null);
+  const [selectedKey, setSelectedKey] = useState(null);
+  const [expandedMobileKey, setExpandedMobileKey] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [outcomeFilter, setOutcomeFilter] = useState('ALL');
+  const [sentimentFilter, setSentimentFilter] = useState('ALL');
   const [copiedId, setCopiedId] = useState(null);
 
-  useEffect(() => {
-    fetchCompanies();
-  }, []);
-
-  useEffect(() => {
-    if (selectedCompanyId) {
-      fetchCallLogs(selectedCompanyId);
-    }
-  }, [selectedCompanyId]);
-
-  // Real-time updates via WebSockets for Call Logs
-  useEffect(() => {
-    let ws;
-    let reconnectTimeout;
-    let attempt = 0;
-
-    const connectWebSocket = () => {
-      const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
-      const wsUrl = apiUrl.replace(/^http/, 'ws') + '/ws/leads';
-      
-      ws = new WebSocket(wsUrl);
-      
-      ws.onopen = () => {
-        attempt = 0;
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          if (data.type === 'lead_updated') {
-            if (selectedCompanyId && (!data.company_id || data.company_id === selectedCompanyId)) {
-               fetchCallLogs(selectedCompanyId);
-            }
-          }
-        } catch (e) {
-          console.error("WebSocket parsing error in CallLogs", e);
-        }
-      };
-
-      ws.onclose = () => {
-        const httpHealthUrl = apiUrl.replace(/\/+$/, '') + '/health';
-        fetch(httpHealthUrl).catch(() => {});
-
-        const delay = Math.min(1000 * (2 ** attempt), 30000);
-        reconnectTimeout = setTimeout(() => {
-          attempt++;
-          connectWebSocket();
-        }, delay);
-      };
-    };
-
-    connectWebSocket();
-
-    return () => {
-      clearTimeout(reconnectTimeout);
-      if (ws) {
-        ws.onclose = null;
-        ws.close();
-      }
-    };
-  }, [selectedCompanyId]);
-
-  const fetchCompanies = async () => {
-    try {
-      const data = await getCompanies();
-      setCompanies(data.companies || []);
-      if (data.companies && data.companies.length > 0) {
-        setSelectedCompanyId(data.companies[0]._id);
-      }
-    } catch (err) {
-      setError('Failed to load tenants.');
-    }
-  };
-
-  const fetchCallLogs = async (companyId) => {
+  const fetchCallLogs = useCallback(async (companyId) => {
+    if (!companyId) return;
     setLoading(true);
     setError('');
     try {
       const data = await getCallLogs(companyId);
       setCallLogs(data.call_logs || []);
-    } catch (err) {
+    } catch {
       setCallLogs([]);
+      setError('Unable to fetch call logs right now.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const selectedCompany = companies.find((c) => c._id === selectedCompanyId);
+  useEffect(() => {
+    if (!selectedCompanyId) return undefined;
+    const id = requestAnimationFrame(() => {
+      fetchCallLogs(selectedCompanyId);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [selectedCompanyId, fetchCallLogs]);
+
+  // Live refresh on shared WebSocket lead_updated event
+  useEffect(() => {
+    if (!lastWsEvent || !selectedCompanyId) return undefined;
+    if (!lastWsEvent.company_id || lastWsEvent.company_id === selectedCompanyId) {
+      const id = requestAnimationFrame(() => {
+        fetchCallLogs(selectedCompanyId);
+      });
+      return () => cancelAnimationFrame(id);
+    }
+    return undefined;
+  }, [lastWsEvent, selectedCompanyId, fetchCallLogs]);
 
   const getOutcomeBadge = (outcome) => {
     const config = {
-      QUALIFIED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-      NOT_INTERESTED: 'bg-rose-50 text-rose-700 border-rose-200',
-      NEEDS_REVIEW: 'bg-amber-50 text-amber-700 border-amber-200',
-      PENDING_EVALUATION: 'bg-blue-50 text-blue-700 border-blue-200 animate-pulse',
-      FAILED: 'bg-orange-50 text-orange-700 border-orange-200',
+      QUALIFIED: 'bg-emerald-500/12 text-emerald-600 border-emerald-500/25',
+      NOT_INTERESTED: 'bg-rose-500/12 text-rose-600 border-rose-500/25',
+      NEEDS_REVIEW: 'bg-amber-500/12 text-amber-600 border-amber-500/30',
+      PENDING_EVALUATION: 'bg-blue-500/12 text-blue-600 border-blue-500/25 animate-pulse',
+      FAILED: 'bg-orange-500/12 text-orange-600 border-orange-500/25',
     };
-    return config[outcome] || 'bg-slate-50 text-slate-700 border-slate-200';
+    return config[outcome] || 'v-surface-muted v-text-secondary border-slate-500/20';
   };
 
   const handleCopyTranscript = (text, logId) => {
@@ -123,59 +125,277 @@ const CallLogs = () => {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const filteredLogs = callLogs.filter(log => {
-    const q = searchTerm.trim().toLowerCase();
-    const matchesSearch = !q || 
-      (log.customer_name && log.customer_name.toLowerCase().includes(q)) ||
-      (log.phone_number && log.phone_number.includes(q)) ||
-      (log.transcript && log.transcript.toLowerCase().includes(q)) ||
-      (log.summary && log.summary.toLowerCase().includes(q)) ||
-      (log.vapi_call_id && log.vapi_call_id.toLowerCase().includes(q));
+  const activeQuery = (searchTerm || globalSearch || '').trim().toLowerCase();
+
+  const filteredLogs = callLogs.filter((log) => {
+    const matchesSearch =
+      !activeQuery ||
+      (log.customer_name && log.customer_name.toLowerCase().includes(activeQuery)) ||
+      (log.phone_number && log.phone_number.toLowerCase().includes(activeQuery)) ||
+      (log.transcript && log.transcript.toLowerCase().includes(activeQuery)) ||
+      (log.summary && log.summary.toLowerCase().includes(activeQuery)) ||
+      (log.vapi_call_id && log.vapi_call_id.toLowerCase().includes(activeQuery));
 
     const matchesOutcome = outcomeFilter === 'ALL' || log.outcome === outcomeFilter;
-    return matchesSearch && matchesOutcome;
+    const matchesSentiment =
+      sentimentFilter === 'ALL' || log.sentiment === sentimentFilter;
+    return matchesSearch && matchesOutcome && matchesSentiment;
   });
 
-  return (
-    <div className="space-y-3 sm:space-y-3.5 flex-1 min-h-0 flex flex-col overflow-hidden h-full animate-fade-in">
-      
-      {/* Header */}
-      <div className="glass-panel rounded-2xl p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 relative overflow-hidden shrink-0 border border-white/70">
-        <div className="absolute top-0 left-0 w-2 h-full bg-gradient-to-b from-orange-500 to-amber-400" />
-        
-        <div className="pl-2.5 sm:pl-3">
-          <h2 className="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight flex items-center gap-2">
-            <ScrollText className="w-5 h-5 sm:w-6 sm:h-6 text-orange-500" />
-            Call Transcript Logs
-          </h2>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5 sm:mt-1 max-w-xl leading-relaxed">
-            Review voice call transcripts, AI confidence ratings, and LangGraph multi-node reasoning trails.
-          </p>
-        </div>
+  const getLogKey = (log, index) => log._id || log.vapi_call_id || `log-${index}`;
+  const selectedLog =
+    filteredLogs.find((log, i) => getLogKey(log, i) === selectedKey) ||
+    filteredLogs[0] ||
+    null;
 
-        <div className="flex items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-64 group">
-            <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-hover:text-orange-500 transition-colors pointer-events-none" />
-            <select
-              value={selectedCompanyId}
-              onChange={(e) => setSelectedCompanyId(e.target.value)}
-              className="appearance-none block w-full rounded-xl border border-gray-200/90 bg-white/70 py-2 sm:py-2.5 pl-9 pr-8 text-xs sm:text-sm font-semibold text-gray-900 shadow-2xs focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 transition-all hover:bg-white cursor-pointer"
-            >
-              <option value="" disabled>Select Tenant Space</option>
-              {companies.map((c) => (
-                <option key={c._id} value={c._id}>{c.name}</option>
-              ))}
-            </select>
-            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-gray-400">
-              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-              </svg>
+  const renderCallDetail = (log, logKey) => {
+    const turns = parseTranscriptTurns(log.transcript);
+    const durationText = formatCallDuration(log.duration_seconds);
+
+    return (
+      <div className="space-y-4">
+        {/* Call Metadata Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b v-border">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-orange-500/15 via-amber-500/15 to-rose-500/15 border v-border flex items-center justify-center text-orange-600 font-semibold text-sm uppercase shrink-0">
+              {log.customer_name ? log.customer_name.charAt(0) : <User className="w-4 h-4" />}
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-display text-sm sm:text-base font-semibold v-text-primary truncate">
+                {log.customer_name || 'Prospect Call'}
+              </h3>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] v-text-muted font-mono mt-0.5">
+                <span className="flex items-center gap-1">
+                  <Phone className="w-3 h-3" />
+                  {log.phone_number || 'Direct Lead'}
+                </span>
+                {log.vapi_call_id && (
+                  <span className="truncate max-w-[160px]" title={log.vapi_call_id}>
+                    ID: {log.vapi_call_id.slice(0, 12)}
+                  </span>
+                )}
+                {durationText && (
+                  <span className="flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    {durationText}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
+          <div className="flex items-center gap-2">
+            <span
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${getOutcomeBadge(
+                log.outcome
+              )}`}
+            >
+              {log.outcome || 'PENDING'}
+            </span>
+          </div>
+        </div>
+
+        {/* Optional Audio Recording Player */}
+        {log.recording_url && (
+          <div className="v-surface-muted rounded-xl p-3 flex flex-col sm:flex-row sm:items-center gap-3">
+            <div className="flex items-center gap-2 text-xs font-semibold v-text-primary shrink-0">
+              <Volume2 className="w-4 h-4 text-orange-500" />
+              Call Audio
+            </div>
+            <audio controls src={log.recording_url} className="w-full h-8" />
+          </div>
+        )}
+
+        {/* Sentiment & Confidence Diagnostics */}
+        {(log.sentiment || log.confidence_score !== undefined) && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {log.sentiment && (
+              <div className="v-surface-muted rounded-xl p-3.5">
+                <p className="text-[10px] v-text-muted uppercase tracking-wider font-semibold mb-1">
+                  Detected Sentiment
+                </p>
+                <p
+                  className={`text-sm font-semibold ${
+                    log.sentiment === 'POSITIVE'
+                      ? 'text-emerald-600'
+                      : log.sentiment === 'NEGATIVE'
+                      ? 'text-rose-600'
+                      : 'v-text-secondary'
+                  }`}
+                >
+                  {log.sentiment === 'POSITIVE'
+                    ? 'Positive Tone'
+                    : log.sentiment === 'NEGATIVE'
+                    ? 'Negative Tone'
+                    : 'Neutral Tone'}
+                </p>
+              </div>
+            )}
+
+            {log.confidence_score !== undefined && (
+              <div className="v-surface-muted rounded-xl p-3.5">
+                <div className="flex justify-between items-center mb-1.5">
+                  <p className="text-[10px] v-text-muted uppercase tracking-wider font-semibold">
+                    AI Confidence
+                  </p>
+                  <span className="text-xs font-semibold v-text-primary tabular-nums">
+                    {(log.confidence_score * 100).toFixed(0)}%
+                  </span>
+                </div>
+                <div className="h-2 bg-slate-500/20 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      log.confidence_score >= 0.8
+                        ? 'bg-emerald-500'
+                        : log.confidence_score >= 0.6
+                        ? 'bg-amber-500'
+                        : 'bg-rose-500'
+                    }`}
+                    style={{
+                      width: `${Math.min(
+                        Math.max(log.confidence_score * 100, 5),
+                        100
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* LangGraph Reasoning */}
+        {log.reasoning && (
+          <div className="bg-indigo-500/8 rounded-xl p-3.5 sm:p-4 border border-indigo-500/20">
+            <p className="text-[11px] text-indigo-500 uppercase tracking-wider font-semibold mb-1.5 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              LangGraph Forensic Reasoning
+            </p>
+            <p className="text-xs sm:text-sm v-text-primary leading-relaxed font-medium">
+              {log.reasoning}
+            </p>
+          </div>
+        )}
+
+        {/* Summary */}
+        {log.summary && (
+          <div className="v-surface-muted rounded-xl p-3.5 sm:p-4">
+            <p className="text-[10px] v-text-muted uppercase tracking-wider font-semibold mb-1">
+              Executive Call Summary
+            </p>
+            <p className="text-xs sm:text-sm v-text-secondary leading-relaxed">
+              {log.summary}
+            </p>
+          </div>
+        )}
+
+        {/* Dialogue Transcript */}
+        {log.transcript && (
+          <div className="v-surface-muted rounded-xl p-3.5 sm:p-4">
+            <div className="flex items-center justify-between mb-3">
+              <p className="text-[10px] v-text-muted uppercase tracking-wider font-semibold">
+                Conversation Transcript
+              </p>
+              <button
+                onClick={() => handleCopyTranscript(log.transcript, logKey)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold v-input hover:text-blue-500 transition-colors"
+              >
+                {copiedId === logKey ? (
+                  <>
+                    <Check className="w-3 h-3 text-emerald-500" /> Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3 h-3" /> Copy
+                  </>
+                )}
+              </button>
+            </div>
+
+            {turns ? (
+              <div className="space-y-2.5 max-h-80 overflow-y-auto custom-scrollbar pr-1">
+                {turns.map((turn, idx) => (
+                  <div
+                    key={idx}
+                    className={`flex items-start gap-2.5 ${
+                      turn.isAi ? '' : 'flex-row-reverse'
+                    }`}
+                  >
+                    <div
+                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border ${
+                        turn.isAi
+                          ? 'bg-blue-500/12 text-blue-600 border-blue-500/20'
+                          : 'bg-teal-500/12 text-teal-600 border-teal-500/20'
+                      }`}
+                    >
+                      {turn.isAi ? (
+                        <Bot className="w-3.5 h-3.5" />
+                      ) : (
+                        <User className="w-3.5 h-3.5" />
+                      )}
+                    </div>
+                    <div
+                      className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed border ${
+                        turn.isAi
+                          ? 'v-surface-elevated v-text-primary rounded-tl-xs'
+                          : 'bg-blue-600 text-white border-blue-500 rounded-tr-xs'
+                      }`}
+                    >
+                      <span
+                        className={`text-[10px] font-semibold block mb-0.5 ${
+                          turn.isAi ? 'v-text-muted' : 'text-blue-100'
+                        }`}
+                      >
+                        {turn.speaker}
+                      </span>
+                      {turn.text}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="max-h-64 overflow-y-auto custom-scrollbar p-3 v-code-box rounded-lg">
+                <p className="text-xs v-text-secondary whitespace-pre-wrap font-mono leading-relaxed">
+                  {log.transcript}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-3 sm:space-y-3.5 flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden lg:h-full animate-fade-in">
+      {/* Header */}
+      <div className="v-surface rounded-2xl p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 relative z-20 shrink-0">
+        <div className="absolute top-0 left-0 w-1.5 h-full rounded-l-2xl bg-gradient-to-b from-orange-500 to-amber-400" />
+
+        <div className="pl-2.5 sm:pl-3">
+          <h2 className="font-display text-lg sm:text-xl font-semibold v-text-primary tracking-tight flex items-center gap-2">
+            <ScrollText className="w-5 h-5 text-orange-500" />
+            Forensic Call Transcripts
+          </h2>
+          <p className="text-xs sm:text-sm v-text-muted mt-0.5 leading-relaxed">
+            Inspect AI dialogue turns, audio recordings, confidence scores, and LangGraph evaluations.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 w-full md:w-auto">
+          <SelectMenu
+            value={selectedCompanyId}
+            onChange={(val) => onSelectCompany?.(val)}
+            options={companies.map((c) => ({ value: c._id, label: c.name }))}
+            placeholder="Select Tenant Space"
+            icon={Building2}
+            className="flex-1 md:w-56 lg:hidden"
+            ariaLabel="Select workspace"
+          />
+
           <button
             onClick={() => fetchCallLogs(selectedCompanyId)}
-            className="p-2 sm:p-2.5 text-gray-500 bg-white border border-gray-200/80 hover:border-orange-300 hover:text-orange-600 shadow-2xs rounded-xl transition-all active:scale-95 shrink-0 flex items-center justify-center"
+            className="p-2 sm:p-2.5 v-surface-muted v-text-secondary hover:text-orange-500 rounded-xl transition-all active:scale-95 shrink-0 flex items-center justify-center"
             title="Refresh Call Logs"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-orange-500' : ''}`} />
@@ -184,224 +404,183 @@ const CallLogs = () => {
       </div>
 
       {error && (
-        <div className="bg-rose-50/95 border border-rose-200 text-rose-700 p-3 sm:p-4 rounded-xl flex items-start gap-3 shadow-2xs animate-fade-in shrink-0">
-          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-          <p className="text-xs sm:text-sm font-semibold">{error}</p>
+        <div className="bg-rose-500/10 border border-rose-500/25 text-rose-500 p-3 rounded-xl flex items-center gap-2.5 shrink-0">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <p className="text-xs sm:text-sm font-medium">{error}</p>
         </div>
       )}
 
-      {/* Call Logs Main Container */}
-      <div className="glass-panel rounded-2xl overflow-hidden flex-1 min-h-0 flex flex-col shadow-sm border border-gray-200/70">
-        
-        {/* Search & Filter Bar */}
-        <div className="border-b border-gray-100 p-3 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white/50 shrink-0">
+      {/* Main Container */}
+      <div className="v-surface rounded-2xl flex-1 lg:min-h-0 flex flex-col relative">
+        {/* Filter Bar */}
+        <div className="border-b v-border rounded-t-2xl p-3 sm:p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 v-surface-muted shrink-0 relative z-10">
           <div className="relative flex-1 max-w-sm">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 v-text-muted pointer-events-none" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search caller, phone, transcript..."
-              className="w-full pl-9 pr-3 h-9 sm:h-10 rounded-xl border border-gray-200/90 bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all shadow-2xs"
+              className="w-full pl-9 pr-3 h-9 rounded-xl v-input text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all"
             />
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1 sm:flex-none">
-              <select
-                value={outcomeFilter}
-                onChange={(e) => setOutcomeFilter(e.target.value)}
-                className="w-full sm:w-auto h-9 sm:h-10 px-3 rounded-xl border border-gray-200/90 bg-white text-xs font-semibold text-gray-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 transition-all cursor-pointer"
-              >
-                <option value="ALL">All Outcomes</option>
-                <option value="QUALIFIED">Qualified</option>
-                <option value="NEEDS_REVIEW">Needs Review</option>
-                <option value="NOT_INTERESTED">Not Interested</option>
-                <option value="PENDING_EVALUATION">Pending Evaluation</option>
-                <option value="FAILED">Failed</option>
-              </select>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Sentiment Chips */}
+            <div className="flex items-center gap-1 p-1 v-input rounded-xl">
+              {['ALL', 'POSITIVE', 'NEUTRAL', 'NEGATIVE'].map((s) => (
+                <button
+                  key={s}
+                  onClick={() => setSentimentFilter(s)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                    sentimentFilter === s
+                      ? 'bg-orange-500 text-white'
+                      : 'v-text-muted v-row-hover'
+                  }`}
+                >
+                  {s === 'ALL'
+                    ? 'All Tones'
+                    : s.charAt(0) + s.slice(1).toLowerCase()}
+                </button>
+              ))}
             </div>
+
+            <SelectMenu
+              value={outcomeFilter}
+              onChange={(val) => setOutcomeFilter(val)}
+              options={[
+                { value: 'ALL', label: 'All Outcomes' },
+                { value: 'QUALIFIED', label: 'Qualified' },
+                { value: 'NEEDS_REVIEW', label: 'Needs Review' },
+                { value: 'NOT_INTERESTED', label: 'Not Interested' },
+                { value: 'PENDING_EVALUATION', label: 'Pending Evaluation' },
+                { value: 'FAILED', label: 'Failed' },
+              ]}
+              align="right"
+              className="shrink-0 min-w-[148px]"
+              ariaLabel="Filter by call outcome"
+            />
           </div>
         </div>
 
-        {/* Logs List Container */}
-        {loading ? (
-          <div className="p-8 sm:p-14 flex flex-col items-center justify-center flex-1">
+        {/* Empty / Loading States or Split Master-Detail */}
+        {loading && callLogs.length === 0 ? (
+          <div className="p-10 flex flex-col items-center justify-center flex-1">
             <Loader2 className="w-8 h-8 text-orange-500 animate-spin mb-3" />
-            <p className="text-xs sm:text-sm font-semibold text-gray-500">Loading call records...</p>
+            <p className="text-xs sm:text-sm font-semibold v-text-muted">
+              Loading call transcripts...
+            </p>
           </div>
         ) : callLogs.length === 0 ? (
-          <div className="p-8 sm:p-14 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-orange-50 flex items-center justify-center text-orange-500 mx-auto mb-3 shadow-2xs">
+          <div className="p-10 sm:p-14 text-center flex-1 flex flex-col items-center justify-center">
+            <div className="w-14 h-14 rounded-2xl bg-orange-500/12 flex items-center justify-center text-orange-500 mx-auto mb-3">
               <MessageSquareText className="w-7 h-7" />
             </div>
-            <h3 className="text-sm sm:text-base font-semibold text-gray-900 mb-1">No Call Logs Yet</h3>
-            <p className="text-xs sm:text-sm text-gray-500 max-w-sm mx-auto leading-relaxed">
-              When you launch an outbound campaign or initiate web calls, real-time transcripts and AI evaluations will stream here.
+            <h3 className="font-display text-sm sm:text-base font-semibold v-text-primary mb-1">
+              No Call Logs Yet
+            </h3>
+            <p className="text-xs sm:text-sm v-text-muted max-w-sm mx-auto leading-relaxed">
+              When you launch an outbound campaign or complete a browser WebRTC call, full transcripts and LangGraph reasoning appear here automatically.
             </p>
           </div>
         ) : filteredLogs.length === 0 ? (
-          <div className="p-8 sm:p-12 text-center">
-            <div className="w-12 h-12 rounded-2xl bg-gray-100 flex items-center justify-center text-gray-400 mx-auto mb-3">
+          <div className="p-10 text-center flex-1 flex flex-col items-center justify-center">
+            <div className="w-12 h-12 rounded-2xl v-surface-muted flex items-center justify-center v-text-muted mx-auto mb-3">
               <Search className="w-6 h-6" />
             </div>
-            <h4 className="text-sm font-semibold text-gray-700">No matching call logs</h4>
-            <p className="text-xs text-gray-400 mt-1">Try clearing your search query or filter selection.</p>
+            <h4 className="text-sm font-semibold v-text-primary">No matching call logs</h4>
+            <p className="text-xs v-text-muted mt-1">
+              Try clearing your search query or adjusting the filters.
+            </p>
           </div>
         ) : (
-          <div className="divide-y divide-gray-100 overflow-y-auto flex-1 min-h-0 custom-scrollbar">
-            {filteredLogs.map((log, index) => (
-              <div key={log._id || index} className="group transition-colors">
-                <button
-                  onClick={() => setExpandedLog(expandedLog === index ? null : index)}
-                  className="w-full p-3.5 sm:p-4.5 flex items-center justify-between hover:bg-orange-50/25 transition-all text-left"
-                >
-                  <div className="flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
-                    <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-tr from-orange-100 via-amber-100 to-rose-100 flex items-center justify-center text-orange-700 font-semibold text-xs uppercase shadow-2xs shrink-0">
-                      {log.customer_name ? log.customer_name.charAt(0) : <User className="w-4 h-4" />}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs sm:text-sm font-semibold text-gray-900 truncate">
-                        {log.customer_name || 'Prospect Call'}
-                      </p>
-                      <p className="text-[11px] text-gray-500 flex items-center gap-1 mt-0.5 font-mono truncate">
-                        <Phone className="w-3 h-3 text-gray-400 shrink-0" />
-                        {log.phone_number || log.customer_id?.slice(0, 10) || 'Direct Lead'}
-                      </p>
-                    </div>
-                  </div>
+          <div className="flex-1 lg:min-h-0 flex lg:overflow-hidden">
+            {/* Desktop Split Master List + Mobile Accordions */}
+            <div className="w-full lg:w-[360px] xl:w-[400px] lg:border-r v-border lg:overflow-y-auto custom-scrollbar divide-y v-border shrink-0">
+              {filteredLogs.map((log, index) => {
+                const key = getLogKey(log, index);
+                const isSelectedDesktop =
+                  selectedLog && getLogKey(selectedLog, filteredLogs.indexOf(selectedLog)) === key;
+                const isExpandedMobile = expandedMobileKey === key;
 
-                  <div className="flex items-center gap-2 sm:gap-3 shrink-0 ml-2">
-                    <span className={`inline-flex items-center px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-medium border ${getOutcomeBadge(log.outcome)}`}>
-                      {log.outcome || 'PENDING'}
-                    </span>
-
-                    {log.confidence_score !== undefined && (
-                      <span className={`text-[10px] sm:text-xs font-medium px-2 py-0.5 rounded-lg border hidden sm:inline-flex ${
-                        log.confidence_score >= 0.8 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                        log.confidence_score >= 0.6 ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                        'bg-rose-50 text-rose-700 border-rose-200'
-                      }`}>
-                        {(log.confidence_score * 100).toFixed(0)}% conf
-                      </span>
-                    )}
-
-                    <div className="p-1 rounded-lg text-gray-400 group-hover:text-gray-600 transition-colors">
-                      {expandedLog === index ? (
-                        <ChevronUp className="w-4 h-4" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4" />
-                      )}
-                    </div>
-                  </div>
-                </button>
-
-                {/* Expanded Details Drawer */}
-                {expandedLog === index && (
-                  <div className="px-3.5 sm:px-5 pb-4 animate-fade-in">
-                    <div className="bg-gray-50/80 rounded-2xl p-4 sm:p-5 space-y-3.5 border border-gray-100">
-                      
-                      {/* Sentiment & Confidence Row */}
-                      {(log.sentiment || log.confidence_score !== undefined) && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          {log.sentiment && (
-                            <div className="bg-white rounded-xl p-3.5 border border-gray-100 shadow-2xs">
-                              <p className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold mb-1">
-                                Call Sentiment
-                              </p>
-                              <p className={`text-sm font-semibold flex items-center gap-1.5 ${
-                                log.sentiment === 'POSITIVE' ? 'text-emerald-700' :
-                                log.sentiment === 'NEGATIVE' ? 'text-rose-700' : 'text-gray-700'
-                              }`}>
-                                {log.sentiment === 'POSITIVE' ? '😊 Positive' :
-                                 log.sentiment === 'NEGATIVE' ? '😞 Negative' : '😐 Neutral'}
-                              </p>
-                            </div>
+                return (
+                  <div key={key} className="transition-colors">
+                    <button
+                      onClick={() => {
+                        setSelectedKey(key);
+                        setExpandedMobileKey(isExpandedMobile ? null : key);
+                      }}
+                      className={`w-full p-3.5 sm:p-4 flex items-center justify-between text-left transition-all ${
+                        isSelectedDesktop
+                          ? 'lg:bg-orange-500/10 lg:border-l-2 lg:border-l-orange-500'
+                          : 'v-row-hover'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-orange-500/15 via-amber-500/15 to-rose-500/15 border v-border flex items-center justify-center text-orange-600 font-semibold text-xs uppercase shrink-0">
+                          {log.customer_name ? (
+                            log.customer_name.charAt(0)
+                          ) : (
+                            <User className="w-4 h-4" />
                           )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs sm:text-sm font-semibold v-text-primary truncate">
+                            {log.customer_name || 'Prospect Call'}
+                          </p>
+                          <p className="text-[11px] v-text-muted flex items-center gap-1 mt-0.5 font-mono truncate">
+                            <Phone className="w-3 h-3 shrink-0" />
+                            {log.phone_number || 'Direct Lead'}
+                          </p>
+                        </div>
+                      </div>
 
+                      <div className="flex items-center gap-2 shrink-0 ml-2">
+                        <div className="flex flex-col items-end gap-1">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border ${getOutcomeBadge(
+                              log.outcome
+                            )}`}
+                          >
+                            {log.outcome || 'PENDING'}
+                          </span>
                           {log.confidence_score !== undefined && (
-                            <div className="bg-white rounded-xl p-3.5 border border-gray-100 shadow-2xs">
-                              <div className="flex justify-between items-center mb-1">
-                                <p className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold">
-                                  AI Confidence
-                                </p>
-                                <span className="text-xs font-semibold text-gray-800">
-                                  {(log.confidence_score * 100).toFixed(0)}%
-                                </span>
-                              </div>
-                              <div className="h-2 bg-gray-100 rounded-full overflow-hidden mt-2">
-                                <div
-                                  className={`h-full rounded-full transition-all ${
-                                    log.confidence_score >= 0.8 ? 'bg-emerald-500' :
-                                    log.confidence_score >= 0.6 ? 'bg-amber-500' : 'bg-rose-500'
-                                  }`}
-                                  style={{ width: `${Math.min(Math.max(log.confidence_score * 100, 5), 100)}%` }}
-                                />
-                              </div>
-                            </div>
+                            <span className="text-[10px] font-medium v-text-muted tabular-nums">
+                              {(log.confidence_score * 100).toFixed(0)}% conf
+                            </span>
                           )}
                         </div>
-                      )}
-
-                      {/* LangGraph AI Reasoning */}
-                      {log.reasoning && (
-                        <div className="bg-gradient-to-br from-indigo-50/70 to-blue-50/70 rounded-xl p-3.5 sm:p-4 border border-indigo-100/90 shadow-2xs">
-                          <p className="text-[11px] text-indigo-700 uppercase tracking-wider font-semibold mb-1 flex items-center gap-1.5">
-                            <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                            LangGraph AI Reasoning
-                          </p>
-                          <p className="text-xs sm:text-sm text-gray-800 leading-relaxed font-medium">
-                            {log.reasoning}
-                          </p>
+                        <div className="lg:hidden v-text-muted">
+                          {isExpandedMobile ? (
+                            <ChevronUp className="w-4 h-4" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4" />
+                          )}
                         </div>
-                      )}
+                      </div>
+                    </button>
 
-                      {/* Call Summary */}
-                      {log.summary && (
-                        <div className="bg-white rounded-xl p-3.5 sm:p-4 border border-gray-100 shadow-2xs">
-                          <p className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold mb-1">
-                            Call Summary
-                          </p>
-                          <p className="text-xs sm:text-sm text-gray-700 leading-relaxed">
-                            {log.summary}
-                          </p>
+                    {/* Mobile Inline Drawer (< lg) */}
+                    {isExpandedMobile && (
+                      <div className="lg:hidden px-3.5 pb-4 pt-1 animate-fade-in">
+                        <div className="v-surface-muted rounded-2xl p-3.5">
+                          {renderCallDetail(log, key)}
                         </div>
-                      )}
-
-                      {/* Full Transcript with Copy Button */}
-                      {log.transcript && (
-                        <div className="bg-white rounded-xl p-3.5 sm:p-4 border border-gray-100 shadow-2xs">
-                          <div className="flex items-center justify-between mb-2">
-                            <p className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold">
-                              Full Call Transcript
-                            </p>
-                            <button
-                              onClick={() => handleCopyTranscript(log.transcript, log._id || index)}
-                              className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold text-gray-500 hover:text-blue-600 hover:bg-gray-50 transition-colors"
-                            >
-                              {copiedId === (log._id || index) ? (
-                                <>
-                                  <Check className="w-3 h-3 text-emerald-600" /> Copied!
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="w-3 h-3" /> Copy
-                                </>
-                              )}
-                            </button>
-                          </div>
-                          <div className="mt-1 max-h-56 overflow-y-auto custom-scrollbar p-3 bg-gray-50/80 rounded-lg border border-gray-200/60">
-                            <p className="text-xs text-gray-700 whitespace-pre-wrap font-mono leading-relaxed">
-                              {log.transcript}
-                            </p>
-                          </div>
-                        </div>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Forensic Inspector Pane (>= lg) */}
+            <div className="hidden lg:block flex-1 min-w-0 overflow-y-auto custom-scrollbar p-6">
+              {selectedLog &&
+                renderCallDetail(
+                  selectedLog,
+                  getLogKey(selectedLog, filteredLogs.indexOf(selectedLog))
                 )}
-              </div>
-            ))}
+            </div>
           </div>
         )}
       </div>

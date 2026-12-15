@@ -1,41 +1,142 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  
-  --color-brand-50: #eff6ff;
-  --color-brand-100: #dbeafe;
-  --color-brand-500: #3b82f6;
-  --color-brand-600: #2563eb;
-  --color-brand-900: #1e3a8a;
-  
-  --color-glass-bg: rgba(255, 255, 255, 0.75);
-  --color-glass-border: rgba(255, 255, 255, 0.6);
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+:root {
+  --bg-canvas: linear-gradient(145deg, #f5f9ff 0%, #eef6ff 45%, #f0fdfa 100%);
+  --bg-grid: rgba(15, 23, 42, 0.035);
+  --surface-card: rgba(255, 255, 255, 0.84);
+  --surface-elevated: #ffffff;
+  --surface-muted: rgba(241, 245, 249, 0.78);
+  --surface-header: rgba(255, 255, 255, 0.86);
+  --surface-hover: rgba(241, 245, 249, 0.9);
+  --surface-input: rgba(255, 255, 255, 0.94);
+  --surface-code: #f8fafc;
+  --border-subtle: rgba(203, 213, 225, 0.65);
+  --border-strong: rgba(148, 163, 184, 0.45);
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --shadow-card: 0 8px 30px -12px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-modal: 0 24px 60px -15px rgba(15, 23, 42, 0.24);
+  --scrollbar-thumb: rgba(148, 163, 184, 0.35);
+  --scrollbar-thumb-hover: rgba(100, 116, 139, 0.55);
+}
+
+[data-theme="dark"] {
+  --bg-canvas: radial-gradient(circle at 12% 0%, #0f1d36 0%, #070b14 55%, #06131c 100%);
+  --bg-grid: rgba(148, 163, 184, 0.055);
+  --surface-card: rgba(15, 23, 42, 0.78);
+  --surface-elevated: #0f172a;
+  --surface-muted: rgba(30, 41, 59, 0.72);
+  --surface-header: rgba(10, 15, 28, 0.85);
+  --surface-hover: rgba(30, 41, 59, 0.9);
+  --surface-input: rgba(15, 23, 42, 0.95);
+  --surface-code: #090e1a;
+  --border-subtle: rgba(51, 65, 85, 0.72);
+  --border-strong: rgba(71, 85, 105, 0.85);
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --shadow-card: 0 12px 34px -10px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  --shadow-modal: 0 28px 70px -12px rgba(0, 0, 0, 0.75);
+  --scrollbar-thumb: rgba(71, 85, 105, 0.55);
+  --scrollbar-thumb-hover: rgba(100, 116, 139, 0.85);
+}
+
+html,
 body {
   font-family: var(--font-sans);
-  background: linear-gradient(135deg, #f0fdfa 0%, #e0f2fe 50%, #eff6ff 100%);
+  color: var(--text-primary);
+  background: var(--bg-canvas);
   background-attachment: fixed;
-  color: #1e293b;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Custom Glassmorphism Utilities */
-.glass-panel {
-  background: var(--color-glass-bg);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--color-glass-border);
-  box-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.06);
+.font-display {
+  font-family: var(--font-display);
 }
 
-.glass-header {
-  background: rgba(255, 255, 255, 0.88);
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+/* Acoustic Command Center Semantic Surfaces */
+.v-shell-bg {
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  background-image:
+    var(--bg-canvas),
+    radial-gradient(var(--bg-grid) 1px, transparent 1px);
+  background-size: 100% 100%, 22px 22px;
+}
+
+.v-surface {
+  background: var(--surface-card);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.v-surface-elevated {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-modal);
+  color: var(--text-primary);
+}
+
+.v-surface-muted {
+  background: var(--surface-muted);
+  border: 1px solid var(--border-subtle);
+}
+
+.v-header {
+  background: var(--surface-header);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border-bottom: 1px solid rgba(226, 232, 240, 0.7);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.v-input {
+  background: var(--surface-input);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.v-input::placeholder {
+  color: var(--text-muted);
+}
+
+.v-code-box {
+  background: var(--surface-code);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+}
+
+.v-text-primary {
+  color: var(--text-primary);
+}
+
+.v-text-secondary {
+  color: var(--text-secondary);
+}
+
+.v-text-muted {
+  color: var(--text-muted);
+}
+
+.v-border {
+  border-color: var(--border-subtle);
+}
+
+.v-row-hover:hover {
+  background: var(--surface-hover);
 }
 
 /* Custom Scrollbars */
@@ -47,35 +148,72 @@ body {
   background: transparent;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.4);
+  background: var(--scrollbar-thumb);
   border-radius: 9999px;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.7);
+  background: var(--scrollbar-thumb-hover);
 }
 
-/* Animations */
+/* Keyframes & Acoustic Motion */
 @keyframes fadeIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-@keyframes pulse-glow {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.4); }
-  50% { box-shadow: 0 0 0 8px rgba(59, 130, 246, 0); }
+@keyframes voiceWave {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
 }
 
-.animate-pulse-glow {
-  animation: pulse-glow 2s infinite;
+.voice-bar {
+  transform-origin: center;
+  animation: voiceWave 1s ease-in-out infinite;
 }
 
-/* Touch Friendly Utilities */
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* Dark theme adjustments for soft translucent badges & native select dropdowns */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
+select {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+}
+
+[data-theme="dark"] select option {
+  background-color: #0f172a;
+  color: #f1f5f9;
+}
+
 @media (max-width: 768px) {
-  button, input, select {
-    min-height: 40px;
+  button,
+  input,
+  select {
+    min-height: 38px;
   }
 }

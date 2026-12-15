@@ -1,50 +1,86 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { 
-  RefreshCw, PhoneForwarded, Users, Building2, AlertCircle, Phone, 
-  CheckCircle2, XCircle, Clock, Search, Filter, UserCheck, UserX, 
-  AlertTriangle, Download, Plus, Loader2, Mic, MicOff, Sparkles, 
-  Trash2, RotateCcw, ThumbsUp, ThumbsDown, ChevronRight, Mail, Calendar
+import {
+  RefreshCw,
+  PhoneForwarded,
+  Users,
+  Building2,
+  AlertCircle,
+  Phone,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  Search,
+  Filter,
+  UserCheck,
+  UserX,
+  AlertTriangle,
+  Download,
+  Plus,
+  Loader2,
+  Mic,
+  MicOff,
+  Sparkles,
+  Trash2,
+  RotateCcw,
+  ThumbsUp,
+  ThumbsDown,
+  ChevronRight,
+  Mail,
+  Calendar,
+  Upload,
+  Volume2,
+  VolumeX,
+  ArrowUpRight,
+  Activity,
+  X,
 } from 'lucide-react';
-import { 
-  getCompanies, getCustomers, triggerCampaign, getAnalytics, 
-  exportLeadsCsv, addCustomer, updateCustomerStatus, deleteCustomer 
+import {
+  getCustomers,
+  triggerCampaign,
+  getAnalytics,
+  exportLeadsCsv,
+  addCustomer,
+  bulkAddCustomers,
+  updateCustomerStatus,
+  deleteCustomer,
 } from '../api';
 import VapiPkg from '@vapi-ai/web';
+import SelectMenu from './SelectMenu';
 
 const Vapi = VapiPkg.default || VapiPkg;
 
 const StatusBadge = ({ status }) => {
   const statusConfig = {
-    PENDING: { 
-      color: 'bg-slate-100 text-slate-700 border-slate-200', 
+    PENDING: {
+      color: 'bg-slate-500/10 v-text-secondary border-slate-500/20',
       icon: Clock,
-      label: 'Pending' 
+      label: 'Pending',
     },
-    CALL_INITIATED: { 
-      color: 'bg-blue-50 text-blue-700 border-blue-200 animate-pulse', 
+    CALL_INITIATED: {
+      color: 'bg-blue-500/15 text-blue-600 border-blue-500/30 animate-pulse',
       icon: Phone,
-      label: 'Calling...' 
+      label: 'Calling...',
     },
-    QUALIFIED: { 
-      color: 'bg-emerald-50 text-emerald-700 border-emerald-200', 
+    QUALIFIED: {
+      color: 'bg-emerald-500/12 text-emerald-600 border-emerald-500/25',
       icon: CheckCircle2,
-      label: 'Qualified' 
+      label: 'Qualified',
     },
-    NOT_INTERESTED: { 
-      color: 'bg-rose-50 text-rose-700 border-rose-200', 
+    NOT_INTERESTED: {
+      color: 'bg-rose-500/12 text-rose-600 border-rose-500/25',
       icon: XCircle,
-      label: 'Not Interested' 
+      label: 'Not Interested',
     },
-    FAILED: { 
-      color: 'bg-orange-50 text-orange-700 border-orange-200', 
+    FAILED: {
+      color: 'bg-orange-500/12 text-orange-600 border-orange-500/25',
       icon: AlertCircle,
-      label: 'Failed' 
+      label: 'Failed',
     },
-    NEEDS_REVIEW: { 
-      color: 'bg-amber-50 text-amber-700 border-amber-200', 
+    NEEDS_REVIEW: {
+      color: 'bg-amber-500/12 text-amber-600 border-amber-500/30',
       icon: AlertTriangle,
-      label: 'Needs Review' 
+      label: 'Needs Review',
     },
   };
 
@@ -52,274 +88,347 @@ const StatusBadge = ({ status }) => {
   const Icon = config.icon;
 
   return (
-    <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[11px] sm:text-xs font-medium border ${config.color} shadow-2xs whitespace-nowrap`}>
-      <Icon className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+    <span
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${config.color} whitespace-nowrap`}
+    >
+      <Icon className="w-3 h-3 shrink-0" />
       {config.label}
     </span>
   );
 };
 
-const AnimatedCounter = ({ value, label, icon: Icon, color, bgColor, isActive, onClick }) => {
+const AnimatedCounter = ({
+  value,
+  label,
+  icon: Icon,
+  color,
+  bgColor,
+  isActive,
+  onClick,
+}) => {
   const [displayValue, setDisplayValue] = useState(0);
 
   useEffect(() => {
-    let start = 0;
-    const end = typeof value === 'number' ? value : parseInt(value) || 0;
-    if (end === 0) { setDisplayValue(0); return; }
-    const duration = 500;
-    const stepTime = Math.max(Math.floor(duration / end), 25);
-    const timer = setInterval(() => {
-      start += 1;
-      setDisplayValue(start);
-      if (start >= end) clearInterval(timer);
-    }, stepTime);
-    return () => clearInterval(timer);
+    const target = typeof value === 'number' ? value : parseInt(value, 10) || 0;
+    if (target === 0) {
+      const id = requestAnimationFrame(() => setDisplayValue(0));
+      return () => cancelAnimationFrame(id);
+    }
+
+    const duration = 420;
+    const startTime = performance.now();
+    let rafId;
+
+    const tick = (now) => {
+      const progress = Math.min((now - startTime) / duration, 1);
+      const eased = 1 - (1 - progress) ** 3;
+      setDisplayValue(Math.round(target * eased));
+      if (progress < 1) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
   }, [value]);
 
   return (
     <button
       onClick={onClick}
-      className={`glass-panel rounded-2xl p-3 sm:p-4 flex items-center gap-3 sm:gap-3.5 group transition-all text-left w-full border relative overflow-hidden ${
-        isActive 
-          ? 'ring-2 ring-blue-500/40 border-blue-300 bg-white/95 shadow-md -translate-y-0.5' 
-          : 'border-white/70 hover:border-blue-200 hover:shadow-md hover:-translate-y-0.5'
+      className={`v-surface rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 group transition-all text-left w-full relative overflow-hidden ${
+        isActive
+          ? 'ring-2 ring-blue-500/40 border-blue-500/40 -translate-y-0.5'
+          : 'hover:border-blue-400/40 hover:-translate-y-0.5'
       }`}
     >
-      <div className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl sm:rounded-xl ${bgColor} flex items-center justify-center ${color} shrink-0 group-hover:scale-105 transition-transform shadow-2xs`}>
+      <div
+        className={`w-10 h-10 rounded-xl ${bgColor} flex items-center justify-center ${color} shrink-0 group-hover:scale-105 transition-transform`}
+      >
         <Icon className="w-5 h-5" />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight leading-tight">
+        <p className="font-display text-lg sm:text-xl font-semibold v-text-primary tracking-tight leading-tight tabular-nums">
           {displayValue}
-          {typeof value === 'string' && value.includes('%') ? '%' : ''}
         </p>
-        <p className="text-[11px] sm:text-xs text-gray-500 font-medium truncate mt-0.5">
+        <p className="text-[11px] sm:text-xs v-text-muted font-medium truncate mt-0.5">
           {label}
         </p>
       </div>
       {isActive && (
-        <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
+        <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
       )}
     </button>
   );
 };
 
-const Dashboard = ({ globalSearch = '' }) => {
-  const [companies, setCompanies] = useState([]);
-  const [selectedCompanyId, setSelectedCompanyId] = useState('');
+const parseBulkLines = (rawText) => {
+  if (!rawText.trim()) return [];
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const parsed = [];
+  for (let i = 0; i < lines.length; i++) {
+    const parts = lines[i].split(',').map((p) => p.trim().replace(/^"|"$/g, ''));
+    if (parts.length < 2) continue;
+    // Skip CSV header row if present
+    if (
+      i === 0 &&
+      parts[0].toLowerCase().includes('name') &&
+      parts[1].toLowerCase().includes('phone')
+    ) {
+      continue;
+    }
+    const [name, phone_number, email] = parts;
+    if (name && phone_number) {
+      parsed.push({ name, phone_number, email: email || '' });
+    }
+  }
+  return parsed;
+};
+
+const formatDuration = (seconds) => {
+  const m = String(Math.floor(seconds / 60)).padStart(2, '0');
+  const s = String(seconds % 60).padStart(2, '0');
+  return `${m}:${s}`;
+};
+
+const Dashboard = ({
+  companies = [],
+  selectedCompanyId = '',
+  onSelectCompany,
+  globalSearch = '',
+  lastWsEvent = null,
+  onInspectTranscript,
+}) => {
   const [customers, setCustomers] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(false);
   const [triggering, setTriggering] = useState(false);
   const [error, setError] = useState('');
+  const [campaignNotice, setCampaignNotice] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedLead, setSelectedLead] = useState(null);
+  const [resolutionNote, setResolutionNote] = useState('');
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [statusFeedback, setStatusFeedback] = useState('');
 
-  // Add Lead Modal State
+  // Add Lead Modal State (Single + Bulk CSV tabs)
   const [showAddLeadModal, setShowAddLeadModal] = useState(false);
+  const [addModalMode, setAddModalMode] = useState('single'); // 'single' | 'bulk'
   const [newLeadName, setNewLeadName] = useState('');
   const [newLeadPhone, setNewLeadPhone] = useState('');
   const [newLeadEmail, setNewLeadEmail] = useState('');
+  const [bulkText, setBulkText] = useState('');
   const [addingLead, setAddingLead] = useState(false);
   const [addLeadError, setAddLeadError] = useState('');
 
-  // Web Call State
-  const [webCallState, setWebCallState] = useState('inactive'); // 'inactive', 'connecting', 'active'
+  // WebRTC Call State
+  const [webCallState, setWebCallState] = useState('inactive'); // 'inactive' | 'connecting' | 'active'
   const [activeWebCustomer, setActiveWebCustomer] = useState(null);
+  const [callSeconds, setCallSeconds] = useState(0);
+  const [isMuted, setIsMuted] = useState(false);
+
+  const vapiRef = useRef(null);
+  const selectedCompanyIdRef = useRef(selectedCompanyId);
+  useEffect(() => {
+    selectedCompanyIdRef.current = selectedCompanyId;
+  }, [selectedCompanyId]);
+
+  const fetchCustomers = useCallback(async (companyId) => {
+    if (!companyId) return;
+    setLoading(true);
+    setError('');
+    try {
+      const data = await getCustomers(companyId);
+      const list = data.customers || [];
+      setCustomers(list);
+      setSelectedLead((prev) =>
+        prev ? list.find((item) => item._id === prev._id) || prev : null
+      );
+    } catch {
+      setError('Failed to load leads for this tenant.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const fetchAnalytics = useCallback(async (companyId) => {
+    if (!companyId) return;
+    try {
+      const data = await getAnalytics(companyId);
+      setAnalytics(data);
+    } catch {
+      // Non-critical
+    }
+  }, []);
 
   useEffect(() => {
-    if (!window.vapiInstance && import.meta.env.VITE_VAPI_PUBLIC_KEY) {
-      window.vapiInstance = new Vapi(import.meta.env.VITE_VAPI_PUBLIC_KEY);
-    }
-    
-    if (!window.vapiInstance) return;
+    if (!selectedCompanyId) return undefined;
+    const id = requestAnimationFrame(() => {
+      setStatusFilter('ALL');
+      fetchCustomers(selectedCompanyId);
+      fetchAnalytics(selectedCompanyId);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [selectedCompanyId, fetchCustomers, fetchAnalytics]);
 
-    const onCallStart = () => setWebCallState('active');
+  // React to shared WebSocket events from App.jsx
+  useEffect(() => {
+    if (!lastWsEvent || !selectedCompanyId) return undefined;
+    if (!lastWsEvent.company_id || lastWsEvent.company_id === selectedCompanyId) {
+      const id = requestAnimationFrame(() => {
+        fetchCustomers(selectedCompanyId);
+        fetchAnalytics(selectedCompanyId);
+      });
+      return () => cancelAnimationFrame(id);
+    }
+    return undefined;
+  }, [lastWsEvent, selectedCompanyId, fetchCustomers, fetchAnalytics]);
+
+  // WebRTC stopwatch timer
+  useEffect(() => {
+    if (webCallState !== 'active') return undefined;
+    const timer = setInterval(() => {
+      setCallSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [webCallState]);
+
+  // Vapi Web SDK listeners
+  useEffect(() => {
+    if (!vapiRef.current && import.meta.env.VITE_VAPI_PUBLIC_KEY) {
+      vapiRef.current = new Vapi(import.meta.env.VITE_VAPI_PUBLIC_KEY);
+    }
+    const instance = vapiRef.current;
+    if (!instance) return undefined;
+
+    const onCallStart = () => {
+      setCallSeconds(0);
+      setWebCallState('active');
+      setIsMuted(false);
+    };
     const onCallEnd = () => {
       setWebCallState('inactive');
       setActiveWebCustomer(null);
-      if (selectedCompanyId) {
-        setTimeout(() => fetchCustomers(selectedCompanyId), 3000);
+      setCallSeconds(0);
+      setIsMuted(false);
+      const cid = selectedCompanyIdRef.current;
+      if (cid) {
+        setTimeout(() => {
+          fetchCustomers(cid);
+          fetchAnalytics(cid);
+        }, 2500);
       }
     };
     const onError = (e) => {
       setWebCallState('inactive');
       setActiveWebCustomer(null);
-      setError('Web call failed: ' + e.message);
+      setCallSeconds(0);
+      setIsMuted(false);
+      setError('Web call failed: ' + (e?.message || 'Connection error'));
     };
 
-    window.vapiInstance.on('call-start', onCallStart);
-    window.vapiInstance.on('call-end', onCallEnd);
-    window.vapiInstance.on('error', onError);
+    instance.on('call-start', onCallStart);
+    instance.on('call-end', onCallEnd);
+    instance.on('error', onError);
 
     return () => {
-      window.vapiInstance.off('call-start', onCallStart);
-      window.vapiInstance.off('call-end', onCallEnd);
-      window.vapiInstance.off('error', onError);
+      instance.off('call-start', onCallStart);
+      instance.off('call-end', onCallEnd);
+      instance.off('error', onError);
     };
-  }, [selectedCompanyId]);
+  }, [fetchCustomers, fetchAnalytics]);
 
   const handleWebCall = async (customer) => {
     if (!import.meta.env.VITE_VAPI_PUBLIC_KEY) {
-      setError("Please add VITE_VAPI_PUBLIC_KEY to your frontend .env to enable in-browser Web Calling.");
+      setError(
+        'Please add VITE_VAPI_PUBLIC_KEY to your frontend environment to enable in-browser WebRTC calls.'
+      );
       return;
     }
-    if (!window.vapiInstance) {
-      window.vapiInstance = new Vapi(import.meta.env.VITE_VAPI_PUBLIC_KEY);
+    if (!vapiRef.current) {
+      vapiRef.current = new Vapi(import.meta.env.VITE_VAPI_PUBLIC_KEY);
     }
 
+    setCallSeconds(0);
     setWebCallState('connecting');
     setActiveWebCustomer(customer);
     setError('');
-    
-    const company = companies.find(c => c._id === selectedCompanyId);
-    const systemPrompt = `You are an AI assistant calling on behalf of ${company?.name || 'our company'}.\nYou are speaking with ${customer.name}.\n${company?.instructions || ''}\nYour goal is to qualify the lead and collect information. Keep the conversation concise and natural.`;
-    
+
+    const company = companies.find((c) => c._id === selectedCompanyId);
+    const systemPrompt = `You are an AI assistant calling on behalf of ${
+      company?.name || 'our company'
+    }.\nYou are speaking with ${customer.name}.\n${
+      company?.instructions || ''
+    }\nYour goal is to qualify the lead and collect information. Keep the conversation concise and natural.`;
+
     const assistant = {
       model: {
-        provider: "openai",
-        model: "gpt-3.5-turbo",
-        messages: [{ role: "system", content: systemPrompt }]
+        provider: 'openai',
+        model: 'gpt-3.5-turbo',
+        messages: [{ role: 'system', content: systemPrompt }],
       },
       voice: {
-        provider: "11labs",
-        voiceId: "bIHbv24MWmeRgasZH58o"
+        provider: '11labs',
+        voiceId: 'bIHbv24MWmeRgasZH58o',
       },
-      serverUrl: (import.meta.env.VITE_API_URL || 'http://localhost:8000/api').replace(/\/+$/, '') + '/webhooks/vapi',
-      serverMessages: ["end-of-call-report", "status-update", "hang", "transcript"],
-      firstMessage: `Hello ${customer.name}, this is calling from ${company?.name}. How are you today?`,
+      serverUrl:
+        (import.meta.env.VITE_API_URL || 'http://localhost:8000/api').replace(/\/+$/, '') +
+        '/webhooks/vapi',
+      serverMessages: ['end-of-call-report', 'status-update', 'hang', 'transcript'],
+      firstMessage: `Hello ${customer.name}, this is calling from ${
+        company?.name || 'our team'
+      }. How are you today?`,
       metadata: {
         customer_id: customer._id,
-        company_id: selectedCompanyId
-      }
+        company_id: selectedCompanyId,
+      },
     };
-    
+
     try {
-      await window.vapiInstance.start(assistant);
+      await vapiRef.current.start(assistant);
     } catch (e) {
       setWebCallState('inactive');
       setActiveWebCustomer(null);
-      setError('Failed to start web call: ' + e.message);
+      setError('Failed to start web call: ' + (e?.message || 'Unknown error'));
     }
   };
 
   const endWebCall = () => {
-    if (window.vapiInstance) {
-      window.vapiInstance.stop();
+    if (vapiRef.current) {
+      vapiRef.current.stop();
     }
   };
 
-  useEffect(() => {
-    fetchCompanies();
-  }, []);
-
-  useEffect(() => {
-    if (selectedCompanyId) {
-      fetchCustomers(selectedCompanyId);
-      fetchAnalytics(selectedCompanyId);
-    } else {
-      setCustomers([]);
-      setAnalytics(null);
+  const toggleMute = () => {
+    const instance = vapiRef.current;
+    if (!instance || typeof instance.setMuted !== 'function') {
+      return;
     }
-  }, [selectedCompanyId]);
-
-  // Real-time updates via WebSockets
-  useEffect(() => {
-    let ws;
-    let reconnectTimeout;
-    let attempt = 0;
-
-    const connectWebSocket = () => {
-      const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:8000/api";
-      const wsUrl = apiUrl.replace(/^http/, 'ws') + '/ws/leads';
-      
-      ws = new WebSocket(wsUrl);
-      
-      ws.onopen = () => {
-        attempt = 0;
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          if (data.type === 'lead_updated') {
-            if (selectedCompanyId && (!data.company_id || data.company_id === selectedCompanyId)) {
-               fetchCustomers(selectedCompanyId);
-               fetchAnalytics(selectedCompanyId);
-            }
-          }
-        } catch (e) {
-          console.error("WebSocket parsing error", e);
-        }
-      };
-
-      ws.onclose = () => {
-        const httpHealthUrl = apiUrl.replace(/\/+$/, '') + '/health';
-        fetch(httpHealthUrl).catch(() => {});
-
-        const delay = Math.min(1000 * (2 ** attempt), 30000);
-        reconnectTimeout = setTimeout(() => {
-          attempt++;
-          connectWebSocket();
-        }, delay);
-      };
-    };
-
-    connectWebSocket();
-
-    return () => {
-      clearTimeout(reconnectTimeout);
-      if (ws) {
-        ws.onclose = null;
-        ws.close();
-      }
-    };
-  }, [selectedCompanyId]);
-
-  const fetchCompanies = async () => {
-    try {
-      const data = await getCompanies();
-      setCompanies(data.companies || []);
-      if (data.companies && data.companies.length > 0) {
-        setSelectedCompanyId(data.companies[0]._id);
-      }
-    } catch (err) {
-      setError('Failed to load tenants. Please verify your backend server.');
-    }
-  };
-
-  const fetchCustomers = async (companyId) => {
-    setLoading(true);
-    setError('');
-    try {
-      const data = await getCustomers(companyId);
-      setCustomers(data.customers || []);
-    } catch (err) {
-      setError('Failed to load leads for this tenant.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchAnalytics = async (companyId) => {
-    try {
-      const data = await getAnalytics(companyId);
-      setAnalytics(data);
-    } catch (err) {
-      // Non-critical
-    }
+    const nextMuted = !isMuted;
+    instance.setMuted(nextMuted);
+    setIsMuted(nextMuted);
   };
 
   const handleTriggerCampaign = async () => {
     if (!selectedCompanyId) return;
     setTriggering(true);
     setError('');
+    setCampaignNotice('');
     try {
-      await triggerCampaign(selectedCompanyId);
+      const res = await triggerCampaign(selectedCompanyId);
+      const count = res?.triggered_count;
+      setCampaignNotice(
+        count
+          ? `Outbound AI dialing launched for ${count} pending ${count === 1 ? 'lead' : 'leads'}.`
+          : res?.message || 'Campaign request dispatched.'
+      );
+      setTimeout(() => setCampaignNotice(''), 5000);
       await fetchCustomers(selectedCompanyId);
+      await fetchAnalytics(selectedCompanyId);
     } catch (err) {
       setError(err.response?.data?.detail || 'Failed to initiate outbound campaign.');
     } finally {
@@ -329,30 +438,77 @@ const Dashboard = ({ globalSearch = '' }) => {
 
   const handleAddLead = async (e) => {
     e.preventDefault();
-    if (!newLeadName || !newLeadPhone) {
-      setAddLeadError('Name and Phone Number are required.');
-      return;
-    }
     setAddingLead(true);
     setAddLeadError('');
     try {
-      await addCustomer({
-        company_id: selectedCompanyId,
-        name: newLeadName,
-        phone_number: newLeadPhone,
-        email: newLeadEmail
-      });
+      if (addModalMode === 'single') {
+        if (!newLeadName.trim() || !newLeadPhone.trim()) {
+          setAddLeadError('Name and Phone Number are required.');
+          setAddingLead(false);
+          return;
+        }
+        await addCustomer({
+          company_id: selectedCompanyId,
+          name: newLeadName.trim(),
+          phone_number: newLeadPhone.trim(),
+          email: newLeadEmail.trim() || null,
+        });
+        setNewLeadName('');
+        setNewLeadPhone('');
+        setNewLeadEmail('');
+      } else {
+        const rows = parseBulkLines(bulkText);
+        if (rows.length === 0) {
+          setAddLeadError(
+            'No valid rows found. Format each line as: Name, +Phone, OptionalEmail'
+          );
+          setAddingLead(false);
+          return;
+        }
+        try {
+          await bulkAddCustomers(selectedCompanyId, rows);
+        } catch (bulkErr) {
+          if (bulkErr.response?.status === 404 || bulkErr.response?.status === 405) {
+            for (const row of rows) {
+              await addCustomer({
+                company_id: selectedCompanyId,
+                name: row.name,
+                phone_number: row.phone_number,
+                email: row.email || null,
+              });
+            }
+          } else {
+            throw bulkErr;
+          }
+        }
+        setBulkText('');
+      }
       setShowAddLeadModal(false);
-      setNewLeadName('');
-      setNewLeadPhone('');
-      setNewLeadEmail('');
       await fetchCustomers(selectedCompanyId);
       await fetchAnalytics(selectedCompanyId);
     } catch (err) {
-      setAddLeadError(err.response?.data?.detail || 'Failed to add lead. Check phone format (+91...).');
+      setAddLeadError(
+        err.response?.data?.detail || 'Failed to add lead. Verify phone format (+91 / +1...).'
+      );
     } finally {
       setAddingLead(false);
     }
+  };
+
+  const handleCsvFileSelect = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      setBulkText(String(ev.target?.result || ''));
+    };
+    reader.readAsText(file);
+  };
+
+  const openLeadModal = (customer) => {
+    setSelectedLead(customer);
+    setResolutionNote(customer.review_notes || '');
+    setStatusFeedback('');
   };
 
   const handleStatusChange = async (newStatus) => {
@@ -360,13 +516,21 @@ const Dashboard = ({ globalSearch = '' }) => {
     setUpdatingStatus(true);
     setStatusFeedback('');
     try {
-      await updateCustomerStatus(selectedLead._id, newStatus);
-      setSelectedLead(prev => ({ ...prev, status: newStatus }));
+      await updateCustomerStatus(
+        selectedLead._id,
+        newStatus,
+        resolutionNote.trim() ? resolutionNote.trim() : null
+      );
+      setSelectedLead((prev) => ({
+        ...prev,
+        status: newStatus,
+        review_notes: resolutionNote.trim() || prev.review_notes,
+      }));
       await fetchCustomers(selectedCompanyId);
       await fetchAnalytics(selectedCompanyId);
-      setStatusFeedback(`Status updated to ${newStatus}`);
+      setStatusFeedback(`Updated status to ${newStatus}`);
       setTimeout(() => setStatusFeedback(''), 2500);
-    } catch (e) {
+    } catch {
       setError('Failed to update lead status');
     } finally {
       setUpdatingStatus(false);
@@ -374,14 +538,20 @@ const Dashboard = ({ globalSearch = '' }) => {
   };
 
   const handleDeleteLead = async (customerId) => {
-    if (!window.confirm('Are you sure you want to delete this lead? Associated call history will be removed.')) return;
+    if (
+      !window.confirm(
+        'Are you sure you want to delete this lead? Associated call logs will also be removed.'
+      )
+    ) {
+      return;
+    }
     setUpdatingStatus(true);
     try {
       await deleteCustomer(customerId);
       setSelectedLead(null);
       await fetchCustomers(selectedCompanyId);
       await fetchAnalytics(selectedCompanyId);
-    } catch (e) {
+    } catch {
       setError('Failed to delete lead');
     } finally {
       setUpdatingStatus(false);
@@ -390,12 +560,12 @@ const Dashboard = ({ globalSearch = '' }) => {
 
   const selectedCompany = companies.find((c) => c._id === selectedCompanyId);
   const activeSearch = (searchTerm || globalSearch || '').trim().toLowerCase();
-  
-  // Multi-filtering by search term & active status pill
+
   const filteredCustomers = customers
-    .filter(c => {
-      const matchesSearch = !activeSearch ||
-        c.name.toLowerCase().includes(activeSearch) || 
+    .filter((c) => {
+      const matchesSearch =
+        !activeSearch ||
+        c.name.toLowerCase().includes(activeSearch) ||
         c.phone_number.includes(activeSearch) ||
         (c.email && c.email.toLowerCase().includes(activeSearch)) ||
         (c.status && c.status.toLowerCase().includes(activeSearch));
@@ -405,153 +575,352 @@ const Dashboard = ({ globalSearch = '' }) => {
     })
     .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
 
-  const pendingCount = customers.filter(c => c.status === 'PENDING').length;
-  const qualifiedCount = customers.filter(c => c.status === 'QUALIFIED').length;
-  const notInterestedCount = customers.filter(c => c.status === 'NOT_INTERESTED').length;
-  const needsReviewCount = customers.filter(c => c.status === 'NEEDS_REVIEW').length;
-  const failedCount = customers.filter(c => c.status === 'FAILED').length;
+  const pendingCount = customers.filter((c) => c.status === 'PENDING').length;
+  const callingCount = customers.filter((c) => c.status === 'CALL_INITIATED').length;
+  const qualifiedCount = customers.filter((c) => c.status === 'QUALIFIED').length;
+  const notInterestedCount = customers.filter((c) => c.status === 'NOT_INTERESTED').length;
+  const needsReviewCount = customers.filter((c) => c.status === 'NEEDS_REVIEW').length;
+  const failedCount = customers.filter((c) => c.status === 'FAILED').length;
+
+  const totalCount = customers.length;
+  const conversionRate =
+    analytics?.conversion_rate ??
+    (totalCount > 0 ? Math.round((qualifiedCount / totalCount) * 1000) / 10 : 0);
+  const avgConfidence = analytics?.avg_confidence ?? 0;
+  const parsedBulkRows = parseBulkLines(bulkText);
 
   const filterTabs = [
-    { id: 'ALL', label: 'All Leads', count: customers.length },
+    { id: 'ALL', label: 'All Leads', count: totalCount },
     { id: 'PENDING', label: 'Pending', count: pendingCount },
+    ...(callingCount > 0
+      ? [{ id: 'CALL_INITIATED', label: 'Calling', count: callingCount }]
+      : []),
     { id: 'QUALIFIED', label: 'Qualified', count: qualifiedCount },
     { id: 'NEEDS_REVIEW', label: 'Needs Review', count: needsReviewCount },
     { id: 'NOT_INTERESTED', label: 'Not Interested', count: notInterestedCount },
     ...(failedCount > 0 ? [{ id: 'FAILED', label: 'Failed', count: failedCount }] : []),
   ];
 
+  // Radial ring math
+  const ringRadius = 22;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset =
+    ringCircumference - (Math.min(Math.max(conversionRate, 0), 100) / 100) * ringCircumference;
+
   return (
-    <div className="space-y-3 sm:space-y-3.5 flex-1 min-h-0 flex flex-col overflow-hidden h-full">
-      
-      {/* Header and Controls Card */}
-      <div className="glass-panel rounded-2xl p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 relative overflow-hidden shrink-0 border border-white/70">
-        <div className="absolute top-0 left-0 w-2 h-full bg-gradient-to-b from-blue-500 to-teal-400" />
-        
-        <div className="pl-2.5 sm:pl-3">
-          <h2 className="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight">Campaign Overview</h2>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5 sm:mt-1 max-w-xl leading-relaxed">
+    <div className="space-y-3 sm:space-y-3.5 flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden lg:h-full">
+      {/* Campaign Top Control Card */}
+      <div className="v-surface rounded-2xl p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 relative z-20 shrink-0">
+        <div className="absolute top-0 left-0 w-1.5 h-full rounded-l-2xl bg-gradient-to-b from-blue-600 via-cyan-500 to-teal-400" />
+
+        <div className="pl-2.5 sm:pl-3 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="font-display text-lg sm:text-xl font-semibold v-text-primary tracking-tight">
+              Campaign Command Center
+            </h2>
+            {callingCount > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/15 text-blue-600 border border-blue-500/25 animate-pulse">
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
+                {callingCount} Live
+              </span>
+            )}
+          </div>
+          <p className="text-xs sm:text-sm v-text-muted mt-0.5 leading-relaxed">
             Automate outbound calls and qualify leads in real time.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-64 group">
-            <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-hover:text-blue-500 transition-colors pointer-events-none" />
-            <select
-              value={selectedCompanyId}
-              onChange={(e) => {
-                setSelectedCompanyId(e.target.value);
-                setStatusFilter('ALL');
-              }}
-              className="appearance-none block w-full rounded-xl border border-gray-200/90 bg-white/70 py-2 sm:py-2.5 pl-9 pr-8 text-xs sm:text-sm font-semibold text-gray-900 shadow-2xs focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all hover:bg-white cursor-pointer"
-            >
-              <option value="" disabled>Select Tenant Space</option>
-              {companies.map((c) => (
-                <option key={c._id} value={c._id}>{c.name}</option>
-              ))}
-            </select>
-            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-gray-400">
-              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-              </svg>
+        {/* Workspace Picker (visible < lg, synced cleanly with Sidebar) + Refresh */}
+        <div className="flex items-center gap-2 w-full md:w-auto">
+          <SelectMenu
+            value={selectedCompanyId}
+            onChange={(val) => onSelectCompany?.(val)}
+            options={companies.map((c) => ({ value: c._id, label: c.name }))}
+            placeholder="Select Tenant Space"
+            icon={Building2}
+            className="flex-1 md:w-56 lg:hidden"
+            ariaLabel="Select workspace"
+          />
+
+          {selectedCompany && (
+            <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl v-surface-muted text-xs font-medium v-text-secondary">
+              <Building2 className="w-3.5 h-3.5 text-blue-500" />
+              <span>{selectedCompany.name}</span>
             </div>
-          </div>
-          
+          )}
+
           <button
-            onClick={() => { fetchCustomers(selectedCompanyId); fetchAnalytics(selectedCompanyId); }}
-            className="p-2 sm:p-2.5 text-gray-500 bg-white border border-gray-200/80 hover:border-blue-300 hover:text-blue-600 shadow-2xs rounded-xl transition-all active:scale-95 shrink-0 flex items-center justify-center"
-            title="Refresh Leads Data"
+            onClick={() => {
+              fetchCustomers(selectedCompanyId);
+              fetchAnalytics(selectedCompanyId);
+            }}
+            className="p-2 sm:p-2.5 v-surface-muted v-text-secondary hover:text-blue-500 rounded-xl transition-all active:scale-95 shrink-0 flex items-center justify-center"
+            title="Refresh Leads & Analytics"
             aria-label="Refresh Data"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-500' : ''}`} />
           </button>
         </div>
       </div>
 
+      {/* Live WebRTC Audio Call HUD */}
+      {(webCallState === 'connecting' || webCallState === 'active') && activeWebCustomer && (
+        <div className="rounded-2xl bg-gradient-to-r from-slate-950 via-blue-950 to-slate-900 text-white p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 border border-cyan-500/30 shadow-lg shadow-blue-950/25 shrink-0 animate-fade-in">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-end gap-0.5 h-5 px-2.5 py-1 rounded-xl bg-cyan-500/15 border border-cyan-400/25 shrink-0">
+              <span className="w-1 h-2 bg-cyan-400 rounded-full voice-bar" />
+              <span
+                className="w-1 h-4 bg-teal-300 rounded-full voice-bar"
+                style={{ animationDelay: '0.15s' }}
+              />
+              <span
+                className="w-1 h-3 bg-blue-400 rounded-full voice-bar"
+                style={{ animationDelay: '0.3s' }}
+              />
+              <span
+                className="w-1 h-4 bg-cyan-300 rounded-full voice-bar"
+                style={{ animationDelay: '0.45s' }}
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-xs sm:text-sm font-semibold truncate">
+                  {activeWebCustomer.name}
+                </span>
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-cyan-200 tabular-nums">
+                  {webCallState === 'connecting' ? 'Connecting...' : formatDuration(callSeconds)}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300 font-mono truncate">
+                WebRTC Live Test · {activeWebCustomer.phone_number}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {webCallState === 'active' && (
+              <button
+                onClick={toggleMute}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors ${
+                  isMuted
+                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/30'
+                    : 'bg-white/10 text-white border-white/15 hover:bg-white/15'
+                }`}
+              >
+                {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                {isMuted ? 'Muted' : 'Mic On'}
+              </button>
+            )}
+            <button
+              onClick={endWebCall}
+              className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-colors"
+            >
+              <MicOff className="w-3.5 h-3.5" />
+              End Call
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Feedback & Errors */}
       {error && (
-        <div className="bg-rose-50/95 border border-rose-200 text-rose-700 p-3 sm:p-4 rounded-xl flex items-start gap-3 shadow-2xs animate-fade-in shrink-0">
-          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-          <p className="text-xs sm:text-sm font-semibold">{error}</p>
+        <div className="bg-rose-500/10 border border-rose-500/25 text-rose-500 p-3 rounded-xl flex items-center justify-between gap-3 animate-fade-in shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <p className="text-xs sm:text-sm font-medium truncate">{error}</p>
+          </div>
+          <button onClick={() => setError('')} className="p-1 rounded-lg hover:bg-rose-500/10">
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
-      {/* Analytics Cards with Click-to-Filter */}
-      {selectedCompanyId && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 shrink-0">
-          <AnimatedCounter 
-            value={customers.length} 
-            label="Total Leads" 
-            icon={Users} 
-            color="text-blue-600" 
-            bgColor="bg-blue-50"
-            isActive={statusFilter === 'ALL'}
-            onClick={() => setStatusFilter('ALL')}
-          />
-          <AnimatedCounter 
-            value={qualifiedCount} 
-            label="Qualified" 
-            icon={UserCheck} 
-            color="text-emerald-600" 
-            bgColor="bg-emerald-50"
-            isActive={statusFilter === 'QUALIFIED'}
-            onClick={() => setStatusFilter(statusFilter === 'QUALIFIED' ? 'ALL' : 'QUALIFIED')}
-          />
-          <AnimatedCounter 
-            value={notInterestedCount} 
-            label="Not Interested" 
-            icon={UserX} 
-            color="text-rose-600" 
-            bgColor="bg-rose-50"
-            isActive={statusFilter === 'NOT_INTERESTED'}
-            onClick={() => setStatusFilter(statusFilter === 'NOT_INTERESTED' ? 'ALL' : 'NOT_INTERESTED')}
-          />
-          <AnimatedCounter 
-            value={needsReviewCount} 
-            label="Needs Review" 
-            icon={AlertTriangle} 
-            color="text-amber-600" 
-            bgColor="bg-amber-50"
-            isActive={statusFilter === 'NEEDS_REVIEW'}
-            onClick={() => setStatusFilter(statusFilter === 'NEEDS_REVIEW' ? 'ALL' : 'NEEDS_REVIEW')}
-          />
+      {campaignNotice && (
+        <div className="bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 p-3 rounded-xl flex items-center justify-between gap-3 animate-fade-in shrink-0">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <p className="text-xs sm:text-sm font-medium">{campaignNotice}</p>
+          </div>
+          <button
+            onClick={() => setCampaignNotice('')}
+            className="p-1 rounded-lg hover:bg-emerald-500/10"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
-      {/* Main Data Section: Leads Directory */}
+      {/* Executive Telemetry Strip: 4 Click-to-Filter KPIs + Conversion Ring */}
       {selectedCompanyId && (
-        <div className="glass-panel rounded-2xl overflow-hidden flex flex-col flex-1 min-h-0 shadow-sm border border-gray-200/70">
-          
-          {/* Table Toolbar */}
-          <div className="border-b border-gray-100 p-3 sm:p-4 lg:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 bg-white/50 shrink-0">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 border border-blue-100/80 flex items-center justify-center text-blue-600 shrink-0 shadow-2xs">
-                  <Users className="w-4 h-4 sm:w-5 sm:h-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm sm:text-base font-semibold text-gray-900 tracking-tight">Lead Directory</h3>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <span className="text-[11px] font-semibold bg-gray-100 text-gray-600 px-2 py-0.5 rounded-md">
-                      {customers.length} Total
-                    </span>
-                    <span className="text-[11px] font-semibold bg-blue-50 text-blue-700 px-2 py-0.5 rounded-md border border-blue-100">
-                      {pendingCount} Pending
-                    </span>
-                  </div>
-                </div>
+        <div className="grid grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3 shrink-0">
+          <div className="col-span-1 lg:col-span-2">
+            <AnimatedCounter
+              value={totalCount}
+              label="Total Leads"
+              icon={Users}
+              color="text-blue-600"
+              bgColor="bg-blue-500/12"
+              isActive={statusFilter === 'ALL'}
+              onClick={() => setStatusFilter('ALL')}
+            />
+          </div>
+          <div className="col-span-1 lg:col-span-2">
+            <AnimatedCounter
+              value={qualifiedCount}
+              label="Qualified"
+              icon={UserCheck}
+              color="text-emerald-600"
+              bgColor="bg-emerald-500/12"
+              isActive={statusFilter === 'QUALIFIED'}
+              onClick={() =>
+                setStatusFilter(statusFilter === 'QUALIFIED' ? 'ALL' : 'QUALIFIED')
+              }
+            />
+          </div>
+          <div className="col-span-1 lg:col-span-2">
+            <AnimatedCounter
+              value={needsReviewCount}
+              label="Needs Review"
+              icon={AlertTriangle}
+              color="text-amber-600"
+              bgColor="bg-amber-500/12"
+              isActive={statusFilter === 'NEEDS_REVIEW'}
+              onClick={() =>
+                setStatusFilter(statusFilter === 'NEEDS_REVIEW' ? 'ALL' : 'NEEDS_REVIEW')
+              }
+            />
+          </div>
+          <div className="col-span-1 lg:col-span-2">
+            <AnimatedCounter
+              value={notInterestedCount}
+              label="Not Interested"
+              icon={UserX}
+              color="text-rose-600"
+              bgColor="bg-rose-500/12"
+              isActive={statusFilter === 'NOT_INTERESTED'}
+              onClick={() =>
+                setStatusFilter(
+                  statusFilter === 'NOT_INTERESTED' ? 'ALL' : 'NOT_INTERESTED'
+                )
+              }
+            />
+          </div>
+
+          {/* Conversion Telemetry Card */}
+          <div className="col-span-2 lg:col-span-4 v-surface rounded-2xl px-4 py-3 flex items-center gap-3.5">
+            <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
+              <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56">
+                <circle
+                  cx="28"
+                  cy="28"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="5"
+                  className="text-slate-500/15"
+                />
+                <circle
+                  cx="28"
+                  cy="28"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="url(#convGrad)"
+                  strokeWidth="5"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringOffset}
+                  className="transition-all duration-700"
+                />
+                <defs>
+                  <linearGradient id="convGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stopColor="#10b981" />
+                    <stop offset="100%" stopColor="#06b6d4" />
+                  </linearGradient>
+                </defs>
+              </svg>
+              <span className="absolute text-xs font-semibold v-text-primary tabular-nums">
+                {Math.round(conversionRate)}%
+              </span>
+            </div>
+
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold v-text-primary">
+                  Conversion Funnel
+                </span>
+                {avgConfidence > 0 && (
+                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/12 text-indigo-500 tabular-nums">
+                    Avg {avgConfidence}% conf
+                  </span>
+                )}
+              </div>
+              {/* Segmented distribution bar */}
+              <div className="w-full h-2 rounded-full bg-slate-500/15 overflow-hidden flex">
+                {totalCount > 0 && (
+                  <>
+                    <div
+                      style={{ width: `${(qualifiedCount / totalCount) * 100}%` }}
+                      className="bg-emerald-500 transition-all duration-500"
+                      title={`Qualified: ${qualifiedCount}`}
+                    />
+                    <div
+                      style={{ width: `${(needsReviewCount / totalCount) * 100}%` }}
+                      className="bg-amber-500 transition-all duration-500"
+                      title={`Needs Review: ${needsReviewCount}`}
+                    />
+                    <div
+                      style={{
+                        width: `${((pendingCount + callingCount) / totalCount) * 100}%`,
+                      }}
+                      className="bg-blue-500/70 transition-all duration-500"
+                      title={`Pending/Active: ${pendingCount + callingCount}`}
+                    />
+                    <div
+                      style={{
+                        width: `${((notInterestedCount + failedCount) / totalCount) * 100}%`,
+                      }}
+                      className="bg-rose-500 transition-all duration-500"
+                      title={`Closed/Failed: ${notInterestedCount + failedCount}`}
+                    />
+                  </>
+                )}
+              </div>
+              <p className="text-[11px] v-text-muted truncate tabular-nums">
+                {pendingCount} pending · {analytics?.total_calls ?? 0} total calls logged
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Directory Workbench */}
+      {selectedCompanyId && (
+        <div className="v-surface rounded-2xl overflow-hidden flex flex-col flex-1 min-h-0">
+          {/* Toolbar */}
+          <div className="border-b v-border p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 v-surface-muted shrink-0">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-blue-500/12 border border-blue-500/20 flex items-center justify-center text-blue-600 shrink-0">
+                <Users className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="font-display text-sm sm:text-base font-semibold v-text-primary tracking-tight">
+                  Lead Directory
+                </h3>
+                <p className="text-[11px] v-text-muted tabular-nums">
+                  Showing {filteredCustomers.length} of {totalCount} prospects
+                </p>
               </div>
             </div>
-            
-            {/* Search & Action Buttons */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
-              <div className="relative w-full sm:w-56 lg:w-64">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-                <input 
-                  type="text" 
-                  placeholder="Filter leads..." 
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2.5">
+              <div className="relative w-full sm:w-52 lg:w-60">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 v-text-muted pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder="Filter leads..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-9 pr-3 h-9 sm:h-10 w-full bg-white border border-gray-200/90 rounded-xl text-xs sm:text-sm focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/15 transition-all shadow-2xs"
+                  className="pl-9 pr-3 h-9 sm:h-10 w-full v-input rounded-xl text-xs sm:text-sm focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
                 />
               </div>
 
@@ -559,12 +928,14 @@ const Dashboard = ({ globalSearch = '' }) => {
                 <button
                   onClick={() => {
                     setAddLeadError('');
+                    setAddModalMode('single');
                     setShowAddLeadModal(true);
                   }}
-                  className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3.5 h-9 sm:h-10 rounded-xl font-semibold text-xs sm:text-sm bg-blue-50 text-blue-700 border border-blue-100 hover:bg-blue-100 transition-all shadow-2xs active:scale-95"
+                  className="flex-1 sm:flex-none whitespace-nowrap flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 h-9 sm:h-10 rounded-xl font-semibold text-xs sm:text-sm bg-blue-500/12 text-blue-600 border border-blue-500/25 hover:bg-blue-500/20 transition-all active:scale-95"
                 >
-                  <Plus className="w-4 h-4" />
-                  Add Lead
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span className="sm:hidden">Lead</span>
+                  <span className="hidden sm:inline">Add Lead</span>
                 </button>
 
                 <button
@@ -574,44 +945,49 @@ const Dashboard = ({ globalSearch = '' }) => {
                       const url = window.URL.createObjectURL(new Blob([blob]));
                       const link = document.createElement('a');
                       link.href = url;
-                      link.setAttribute('download', `${selectedCompany?.name || 'leads'}_export.csv`);
+                      link.setAttribute(
+                        'download',
+                        `${selectedCompany?.name || 'leads'}_export.csv`
+                      );
                       document.body.appendChild(link);
                       link.click();
                       link.remove();
-                    } catch (e) { console.error('Export failed', e); }
+                    } catch (e) {
+                      console.error('Export failed', e);
+                    }
                   }}
-                  className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 h-9 sm:h-10 rounded-xl font-semibold text-xs sm:text-sm bg-white border border-gray-200 text-gray-700 hover:text-emerald-700 hover:border-emerald-300 transition-all shadow-2xs active:scale-95"
+                  className="flex-1 sm:flex-none whitespace-nowrap flex items-center justify-center gap-1.5 px-2.5 sm:px-3 h-9 sm:h-10 rounded-xl font-semibold text-xs sm:text-sm v-input v-text-secondary hover:text-emerald-600 hover:border-emerald-500/40 transition-all active:scale-95"
                   title="Export leads to CSV"
                 >
-                  <Download className="w-4 h-4" />
+                  <Download className="w-4 h-4 shrink-0" />
                   CSV
                 </button>
 
                 <button
                   onClick={handleTriggerCampaign}
                   disabled={triggering || pendingCount === 0}
-                  className={`flex-1 sm:flex-none relative overflow-hidden flex items-center justify-center gap-1.5 px-4 h-9 sm:h-10 rounded-xl font-semibold text-xs sm:text-sm transition-all shadow-sm group ${
+                  className={`flex-1 sm:flex-none whitespace-nowrap relative overflow-hidden flex items-center justify-center gap-1.5 px-2.5 sm:px-4 h-9 sm:h-10 rounded-xl font-semibold text-xs sm:text-sm transition-all group ${
                     triggering || pendingCount === 0
-                      ? 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed'
-                      : 'bg-gradient-to-r from-gray-900 to-slate-800 text-white hover:from-black hover:to-gray-900 border border-transparent hover:shadow active:scale-95'
+                      ? 'v-surface-muted v-text-muted opacity-60 cursor-not-allowed'
+                      : 'bg-gradient-to-r from-blue-600 via-cyan-600 to-teal-500 text-white hover:shadow-md hover:shadow-blue-500/20 active:scale-95'
                   }`}
                 >
                   {!triggering && pendingCount > 0 && (
-                    <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/20 to-transparent group-hover:animate-[shimmer_1.5s_infinite]" />
+                    <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent group-hover:animate-[shimmer_1.5s_infinite]" />
                   )}
                   {triggering ? (
-                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <RefreshCw className="w-4 h-4 shrink-0 animate-spin" />
                   ) : (
-                    <PhoneForwarded className="w-4 h-4" />
+                    <PhoneForwarded className="w-4 h-4 shrink-0" />
                   )}
-                  <span>{triggering ? 'Dialing...' : 'Launch Campaign'}</span>
+                  <span>{triggering ? 'Dialing...' : `Launch (${pendingCount})`}</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Quick Status Filter Pills Bar */}
-          <div className="px-3 sm:px-5 py-2 border-b border-gray-100 bg-gray-50/40 flex items-center gap-1.5 overflow-x-auto custom-scrollbar shrink-0">
+          {/* Filter Pills */}
+          <div className="px-3 sm:px-5 py-2 border-b v-border flex items-center gap-1.5 overflow-x-auto custom-scrollbar shrink-0">
             {filterTabs.map((tab) => {
               const isActive = statusFilter === tab.id;
               return (
@@ -619,15 +995,17 @@ const Dashboard = ({ globalSearch = '' }) => {
                   key={tab.id}
                   onClick={() => setStatusFilter(tab.id)}
                   className={`px-3 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
-                    isActive 
-                      ? 'bg-blue-600 text-white shadow-2xs' 
-                      : 'text-gray-600 hover:bg-gray-100/80 hover:text-gray-900'
+                    isActive
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'v-text-secondary v-row-hover'
                   }`}
                 >
                   <span>{tab.label}</span>
-                  <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-semibold ${
-                    isActive ? 'bg-white/25 text-white' : 'bg-gray-200/80 text-gray-600'
-                  }`}>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.2 rounded-full font-semibold tabular-nums ${
+                      isActive ? 'bg-white/25 text-white' : 'bg-slate-500/15 v-text-muted'
+                    }`}
+                  >
                     {tab.count}
                   </span>
                 </button>
@@ -635,175 +1013,291 @@ const Dashboard = ({ globalSearch = '' }) => {
             })}
           </div>
 
-          {/* Table Container (Desktop & Tablet) / Mobile Cards */}
-          <div className="overflow-x-auto overflow-y-auto flex-1 min-h-0 custom-scrollbar">
-            
-            {/* Loading State */}
-            {loading ? (
-              <div className="p-8 sm:p-12 flex flex-col items-center justify-center">
-                <Loader2 className="w-8 h-8 text-blue-600 animate-spin mb-3" />
-                <p className="text-xs sm:text-sm font-semibold text-gray-500">Loading leads data...</p>
+          {/* Table / Mobile Feed */}
+          <div className="overflow-x-auto lg:overflow-y-auto lg:flex-1 lg:min-h-0 custom-scrollbar">
+            {loading && customers.length === 0 ? (
+              <div className="p-10 flex flex-col items-center justify-center">
+                <Loader2 className="w-8 h-8 text-blue-500 animate-spin mb-3" />
+                <p className="text-xs sm:text-sm font-semibold v-text-muted">
+                  Loading leads data...
+                </p>
               </div>
             ) : filteredCustomers.length === 0 ? (
-              <div className="p-8 sm:p-14 text-center">
-                <div className="w-12 h-12 rounded-2xl bg-gray-100 flex items-center justify-center text-gray-400 mx-auto mb-3">
+              <div className="p-10 sm:p-14 text-center">
+                <div className="w-12 h-12 rounded-2xl v-surface-muted flex items-center justify-center v-text-muted mx-auto mb-3">
                   <Filter className="w-6 h-6" />
                 </div>
-                <h4 className="text-sm font-semibold text-gray-800">No matching leads found</h4>
-                <p className="text-xs text-gray-400 mt-1 max-w-sm mx-auto">
+                <h4 className="text-sm font-semibold v-text-primary">
+                  No matching leads found
+                </h4>
+                <p className="text-xs v-text-muted mt-1 max-w-sm mx-auto">
                   {activeSearch || statusFilter !== 'ALL'
-                    ? "Try adjusting your search query or status filter to view more results."
-                    : "Add your first lead using the '+ Add Lead' button to get started."}
+                    ? 'Try clearing your search query or selecting All Leads.'
+                    : "Use '+ Add Lead' to create a single contact or batch import via CSV."}
                 </p>
                 {(activeSearch || statusFilter !== 'ALL') && (
-                  <button 
-                    onClick={() => { setSearchTerm(''); setStatusFilter('ALL'); }}
-                    className="mt-3 text-xs font-semibold text-blue-600 hover:underline"
+                  <button
+                    onClick={() => {
+                      setSearchTerm('');
+                      setStatusFilter('ALL');
+                    }}
+                    className="mt-3 text-xs font-semibold text-blue-500 hover:underline"
                   >
-                    Clear active filters
+                    Reset filters
                   </button>
                 )}
               </div>
             ) : (
               <>
-                {/* Desktop/Tablet Table View (Hidden on mobile < 640px) */}
-                <table className="hidden sm:table min-w-full divide-y divide-gray-100">
-                  <thead className="bg-gray-50/80 sticky top-0 z-10 backdrop-blur-sm shadow-2xs">
+                {/* Desktop Table */}
+                <table className="hidden sm:table min-w-full divide-y v-border">
+                  <thead className="v-surface-muted sticky top-0 z-10 backdrop-blur-md">
                     <tr>
-                      <th scope="col" className="px-4 py-3 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Customer Name</th>
-                      <th scope="col" className="px-4 py-3 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Contact Details</th>
-                      <th scope="col" className="px-4 py-3 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Added On</th>
-                      <th scope="col" className="px-4 py-3 text-left text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Current Status</th>
-                      <th scope="col" className="px-4 py-3 text-right text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Actions</th>
+                      <th
+                        scope="col"
+                        className="px-4 py-3 text-left text-[11px] font-semibold v-text-muted uppercase tracking-wider"
+                      >
+                        Prospect
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-3 text-left text-[11px] font-semibold v-text-muted uppercase tracking-wider"
+                      >
+                        Phone
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-3 text-left text-[11px] font-semibold v-text-muted uppercase tracking-wider"
+                      >
+                        AI Telemetry
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-3 text-left text-[11px] font-semibold v-text-muted uppercase tracking-wider"
+                      >
+                        Status
+                      </th>
+                      <th
+                        scope="col"
+                        className="px-4 py-3 text-right text-[11px] font-semibold v-text-muted uppercase tracking-wider"
+                      >
+                        Actions
+                      </th>
                     </tr>
                   </thead>
-                  <tbody className="bg-white/60 divide-y divide-gray-100/80">
-                    {filteredCustomers.map((customer) => (
-                      <tr 
-                        key={customer._id} 
-                        onClick={() => setSelectedLead(customer)}
-                        className="hover:bg-blue-50/40 transition-colors group cursor-pointer"
+                  <tbody className="divide-y v-border">
+                    {filteredCustomers.map((customer) => {
+                      const isThisWebCall =
+                        (webCallState === 'active' || webCallState === 'connecting') &&
+                        activeWebCustomer?._id === customer._id;
+                      const hasScore = customer.confidence_score !== undefined;
+
+                      return (
+                        <tr
+                          key={customer._id}
+                          onClick={() => openLeadModal(customer)}
+                          className="v-row-hover transition-colors group cursor-pointer"
+                        >
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <div className="flex items-center gap-3">
+                              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-500/15 to-teal-500/20 border v-border flex items-center justify-center text-blue-600 font-semibold text-xs uppercase shrink-0">
+                                {customer.name.charAt(0)}
+                              </div>
+                              <div className="min-w-0">
+                                <span className="text-xs sm:text-sm font-semibold v-text-primary group-hover:text-blue-500 transition-colors block truncate">
+                                  {customer.name}
+                                </span>
+                                {customer.email && (
+                                  <span className="text-[11px] v-text-muted block truncate">
+                                    {customer.email}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5 text-xs v-text-secondary font-medium font-mono">
+                              <Phone className="w-3.5 h-3.5 v-text-muted shrink-0" />
+                              {customer.phone_number}
+                            </div>
+                          </td>
+
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            {hasScore || customer.sentiment ? (
+                              <div className="flex items-center gap-2">
+                                {hasScore && (
+                                  <span
+                                    className={`text-[11px] font-semibold px-2 py-0.5 rounded-md tabular-nums ${
+                                      customer.confidence_score >= 0.8
+                                        ? 'bg-emerald-500/12 text-emerald-600'
+                                        : customer.confidence_score >= 0.6
+                                        ? 'bg-amber-500/12 text-amber-600'
+                                        : 'bg-rose-500/12 text-rose-600'
+                                    }`}
+                                  >
+                                    {(customer.confidence_score * 100).toFixed(0)}% conf
+                                  </span>
+                                )}
+                                {customer.sentiment && (
+                                  <span className="text-[11px] v-text-muted font-medium">
+                                    {customer.sentiment === 'POSITIVE'
+                                      ? 'Positive'
+                                      : customer.sentiment === 'NEGATIVE'
+                                      ? 'Negative'
+                                      : 'Neutral'}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-[11px] v-text-muted flex items-center gap-1">
+                                <Activity className="w-3 h-3 opacity-60" />
+                                {customer.created_at
+                                  ? new Date(customer.created_at).toLocaleDateString([], {
+                                      month: 'short',
+                                      day: 'numeric',
+                                    })
+                                  : 'Awaiting call'}
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="px-4 py-3 whitespace-nowrap">
+                            <StatusBadge status={customer.status} />
+                          </td>
+
+                          <td className="px-4 py-3 whitespace-nowrap text-right text-xs font-semibold">
+                            <div
+                              className="flex justify-end items-center gap-2"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {(customer.status === 'PENDING' || isThisWebCall) && (
+                                <button
+                                  onClick={() =>
+                                    isThisWebCall ? endWebCall() : handleWebCall(customer)
+                                  }
+                                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border ${
+                                    isThisWebCall
+                                      ? 'bg-rose-500/15 text-rose-600 border-rose-500/30 hover:bg-rose-500/25'
+                                      : 'bg-indigo-500/12 text-indigo-600 border-indigo-500/25 hover:bg-indigo-500/20'
+                                  }`}
+                                >
+                                  {isThisWebCall ? (
+                                    <>
+                                      <MicOff className="w-3.5 h-3.5" /> End
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Mic className="w-3.5 h-3.5" /> Web Call
+                                    </>
+                                  )}
+                                </button>
+                              )}
+                              <button
+                                onClick={() => openLeadModal(customer)}
+                                className="text-blue-600 hover:bg-blue-500/10 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1"
+                              >
+                                <span>Inspect</span>
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+
+                {/* Mobile Cards */}
+                <div className="sm:hidden p-2.5 space-y-2.5">
+                  {filteredCustomers.map((customer) => {
+                    const isThisWebCall =
+                      (webCallState === 'active' || webCallState === 'connecting') &&
+                      activeWebCustomer?._id === customer._id;
+
+                    return (
+                      <div
+                        key={customer._id}
+                        onClick={() => openLeadModal(customer)}
+                        className="p-3.5 rounded-xl v-surface-muted flex flex-col gap-2.5 transition-colors cursor-pointer"
                       >
-                        <td className="px-4 py-3.5 whitespace-nowrap">
-                          <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-100 to-teal-100 border border-white flex items-center justify-center text-blue-700 font-semibold text-xs uppercase shadow-2xs shrink-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-500/15 to-teal-500/20 border v-border flex items-center justify-center text-blue-600 font-semibold text-xs uppercase shrink-0">
                               {customer.name.charAt(0)}
                             </div>
                             <div className="min-w-0">
-                              <span className="text-xs sm:text-sm font-semibold text-gray-900 group-hover:text-blue-700 transition-colors block truncate">
+                              <p className="font-semibold text-sm v-text-primary leading-tight truncate">
                                 {customer.name}
-                              </span>
-                              {customer.email && (
-                                <span className="text-[11px] text-gray-400 block truncate">{customer.email}</span>
-                              )}
+                              </p>
+                              <p className="text-xs v-text-muted font-mono mt-0.5 truncate">
+                                {customer.phone_number}
+                              </p>
                             </div>
                           </div>
-                        </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap">
-                          <div className="flex items-center gap-1.5 text-xs sm:text-sm text-gray-600 font-medium font-mono">
-                            <Phone className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                            {customer.phone_number}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap">
-                          <span className="text-xs text-gray-500">
-                            {customer.created_at ? new Date(customer.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Recently'}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap">
                           <StatusBadge status={customer.status} />
-                        </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap text-right text-xs font-semibold">
-                          <div className="flex justify-end items-center gap-2" onClick={e => e.stopPropagation()}>
-                            {customer.status === 'PENDING' && (
-                              <button 
-                                onClick={() => {
-                                  if (webCallState === 'active' || webCallState === 'connecting') {
-                                    endWebCall();
-                                  } else {
-                                    handleWebCall(customer);
-                                  }
-                                }}
-                                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
-                                  (webCallState === 'active' || webCallState === 'connecting') && activeWebCustomer?._id === customer._id
-                                    ? 'bg-rose-100 text-rose-700 hover:bg-rose-200'
-                                    : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-100'
+                        </div>
+
+                        {customer.email && (
+                          <p className="text-[11px] v-text-muted truncate flex items-center gap-1">
+                            <Mail className="w-3 h-3" /> {customer.email}
+                          </p>
+                        )}
+
+                        <div className="flex items-center justify-between pt-2 border-t v-border text-[11px] v-text-muted">
+                          <span className="flex items-center gap-1.5">
+                            {customer.confidence_score !== undefined ? (
+                              <span className="font-semibold text-indigo-500 tabular-nums">
+                                {(customer.confidence_score * 100).toFixed(0)}% conf ·{' '}
+                                {customer.sentiment || 'NEUTRAL'}
+                              </span>
+                            ) : (
+                              <>
+                                <Calendar className="w-3 h-3" />
+                                {customer.created_at
+                                  ? new Date(customer.created_at).toLocaleDateString([], {
+                                      month: 'short',
+                                      day: 'numeric',
+                                    })
+                                  : 'Recent'}
+                              </>
+                            )}
+                          </span>
+
+                          <div
+                            className="flex items-center gap-2"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {(customer.status === 'PENDING' || isThisWebCall) && (
+                              <button
+                                onClick={() =>
+                                  isThisWebCall ? endWebCall() : handleWebCall(customer)
+                                }
+                                className={`px-2.5 py-1 rounded-lg font-semibold text-xs flex items-center gap-1 border ${
+                                  isThisWebCall
+                                    ? 'bg-rose-500/15 text-rose-600 border-rose-500/30'
+                                    : 'bg-indigo-500/12 text-indigo-600 border-indigo-500/25'
                                 }`}
                               >
-                                {(webCallState === 'active' || webCallState === 'connecting') && activeWebCustomer?._id === customer._id ? (
+                                {isThisWebCall ? (
                                   <>
-                                    <MicOff className="w-3.5 h-3.5" /> End
+                                    <MicOff className="w-3 h-3" /> End
                                   </>
                                 ) : (
                                   <>
-                                    <Mic className="w-3.5 h-3.5" /> Call
+                                    <Mic className="w-3 h-3" /> Call
                                   </>
                                 )}
                               </button>
                             )}
-                            <button 
-                              onClick={() => setSelectedLead(customer)}
-                              className="text-blue-600 hover:text-blue-800 hover:bg-blue-50/80 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1"
-                            >
-                              <span>Details</span>
-                              <ChevronRight className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-
-                {/* Mobile Responsive Cards (Visible on mobile < 640px) */}
-                <div className="sm:hidden divide-y divide-gray-100 p-2 space-y-2">
-                  {filteredCustomers.map((customer) => (
-                    <div
-                      key={customer._id}
-                      onClick={() => setSelectedLead(customer)}
-                      className="p-3.5 rounded-xl bg-white/80 border border-gray-200/80 shadow-2xs flex flex-col gap-2.5 active:bg-blue-50/30 transition-colors"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-100 to-teal-100 border border-white flex items-center justify-center text-blue-700 font-semibold text-xs uppercase shadow-2xs shrink-0">
-                            {customer.name.charAt(0)}
-                          </div>
-                          <div>
-                            <p className="font-semibold text-sm text-gray-900 leading-tight">{customer.name}</p>
-                            <p className="text-xs text-gray-500 font-mono mt-0.5">{customer.phone_number}</p>
+                            <span className="text-blue-600 font-semibold flex items-center gap-0.5">
+                              Inspect <ChevronRight className="w-3 h-3" />
+                            </span>
                           </div>
                         </div>
-                        <StatusBadge status={customer.status} />
                       </div>
-
-                      {customer.email && (
-                        <p className="text-[11px] text-gray-400 truncate flex items-center gap-1">
-                          <Mail className="w-3 h-3" /> {customer.email}
-                        </p>
-                      )}
-
-                      <div className="flex items-center justify-between pt-2 border-t border-gray-100 text-[11px] text-gray-400">
-                        <span className="flex items-center gap-1">
-                          <Calendar className="w-3 h-3" />
-                          {customer.created_at ? new Date(customer.created_at).toLocaleDateString([], { month: 'short', day: 'numeric' }) : 'Recent'}
-                        </span>
-                        
-                        <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
-                          {customer.status === 'PENDING' && (
-                            <button
-                              onClick={() => handleWebCall(customer)}
-                              className="px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-lg font-semibold text-xs flex items-center gap-1 border border-indigo-100"
-                            >
-                              <Mic className="w-3 h-3" /> Call
-                            </button>
-                          )}
-                          <span className="text-blue-600 font-semibold flex items-center gap-0.5">
-                            View <ChevronRight className="w-3 h-3" />
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}
@@ -811,236 +1305,379 @@ const Dashboard = ({ globalSearch = '' }) => {
         </div>
       )}
 
-      {/* Lead Detail Modal - Portaled to document.body */}
-      {selectedLead && createPortal(
-        <div 
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/40 backdrop-blur-sm animate-fade-in" 
-          onClick={() => setSelectedLead(null)}
-        >
-          <div 
-            className="bg-white rounded-2xl shadow-2xl w-full max-w-lg p-5 sm:p-6 relative border border-gray-100 overflow-hidden max-h-[92vh] flex flex-col" 
-            onClick={(e) => e.stopPropagation()}
+      {/* Lead Inspector Modal */}
+      {selectedLead &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-4 bg-black/50 backdrop-blur-xs animate-fade-in"
+            onClick={() => setSelectedLead(null)}
           >
-            <button 
-              onClick={() => setSelectedLead(null)} 
-              className="absolute top-4 right-4 p-1.5 rounded-xl text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+            <div
+              className="v-surface-elevated rounded-2xl w-full max-w-lg p-5 sm:p-6 relative overflow-hidden max-h-[92dvh] flex flex-col"
+              onClick={(e) => e.stopPropagation()}
             >
-              <XCircle className="w-5 h-5" />
-            </button>
-            
-            {/* Modal Header */}
-            <div className="flex items-center gap-3.5 mb-4 shrink-0">
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-tr from-blue-100 via-teal-100 to-indigo-100 border-2 border-white shadow-md flex items-center justify-center text-blue-700 font-semibold text-base uppercase shrink-0">
-                {selectedLead.name.charAt(0)}
-              </div>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-base sm:text-lg font-semibold text-gray-900 truncate">{selectedLead.name}</h3>
-                <p className="text-xs sm:text-sm text-gray-600 font-medium font-mono flex items-center gap-1.5 mt-0.5 truncate">
-                  <Phone className="w-3.5 h-3.5 text-gray-400 shrink-0" /> {selectedLead.phone_number}
-                </p>
-                {selectedLead.email && (
-                  <p className="text-xs text-gray-400 mt-0.5 truncate">{selectedLead.email}</p>
-                )}
-              </div>
-            </div>
+              <button
+                onClick={() => setSelectedLead(null)}
+                className="absolute top-4 right-4 p-1.5 rounded-xl v-text-muted v-row-hover transition-colors"
+              >
+                <XCircle className="w-5 h-5" />
+              </button>
 
-            {statusFeedback && (
-              <div className="mb-3 p-3 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold rounded-xl flex items-center gap-2 animate-fade-in shrink-0">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                {statusFeedback}
-              </div>
-            )}
-
-            {/* Scrollable Modal Content */}
-            <div className="space-y-3 overflow-y-auto custom-scrollbar flex-1 pr-1">
-              <div className="flex items-center justify-between p-3 bg-gray-50/80 rounded-xl border border-gray-100">
-                <span className="text-xs text-gray-500 font-semibold">Current Lead Status</span>
-                <StatusBadge status={selectedLead.status} />
+              {/* Header */}
+              <div className="flex items-center gap-3.5 mb-4 shrink-0 pr-8">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-500/15 via-cyan-500/15 to-teal-500/20 border v-border flex items-center justify-center text-blue-600 font-semibold text-base uppercase shrink-0">
+                  {selectedLead.name.charAt(0)}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-display text-base sm:text-lg font-semibold v-text-primary truncate">
+                    {selectedLead.name}
+                  </h3>
+                  <p className="text-xs sm:text-sm v-text-secondary font-medium font-mono flex items-center gap-1.5 mt-0.5 truncate">
+                    <Phone className="w-3.5 h-3.5 v-text-muted shrink-0" />
+                    {selectedLead.phone_number}
+                  </p>
+                  {selectedLead.email && (
+                    <p className="text-xs v-text-muted mt-0.5 truncate">{selectedLead.email}</p>
+                  )}
+                </div>
               </div>
 
-              <div className="flex items-center justify-between p-3 bg-gray-50/80 rounded-xl border border-gray-100">
-                <span className="text-xs text-gray-500 font-semibold">Tenant Space</span>
-                <span className="text-xs font-semibold text-gray-900">{selectedCompany?.name || 'Dream Homes Realty'}</span>
-              </div>
+              {statusFeedback && (
+                <div className="mb-3 p-2.5 bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 text-xs font-semibold rounded-xl flex items-center gap-2 shrink-0">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  {statusFeedback}
+                </div>
+              )}
 
-              {selectedLead.created_at && (
-                <div className="flex items-center justify-between p-3 bg-gray-50/80 rounded-xl border border-gray-100">
-                  <span className="text-xs text-gray-500 font-semibold">Record Created</span>
-                  <span className="text-xs text-gray-700">
-                    {new Date(selectedLead.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+              {/* Scrollable Body */}
+              <div className="space-y-2.5 overflow-y-auto custom-scrollbar flex-1 pr-1">
+                <div className="flex items-center justify-between p-3 v-surface-muted rounded-xl">
+                  <span className="text-xs v-text-muted font-semibold">Lead Status</span>
+                  <StatusBadge status={selectedLead.status} />
+                </div>
+
+                <div className="flex items-center justify-between p-3 v-surface-muted rounded-xl">
+                  <span className="text-xs v-text-muted font-semibold">Tenant Space</span>
+                  <span className="text-xs font-semibold v-text-primary">
+                    {selectedCompany?.name || 'Workspace'}
                   </span>
                 </div>
-              )}
 
-              {/* AI Analysis Insights */}
-              {(selectedLead.confidence_score !== undefined || selectedLead.sentiment) && (
-                <div className="p-3.5 sm:p-4 bg-gradient-to-br from-indigo-50/70 to-blue-50/70 border border-indigo-100 rounded-xl space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs uppercase font-semibold text-indigo-700 flex items-center gap-1.5 tracking-wider">
-                      <Sparkles className="w-3.5 h-3.5 text-indigo-600" /> LangGraph AI Insights
+                {selectedLead.created_at && (
+                  <div className="flex items-center justify-between p-3 v-surface-muted rounded-xl">
+                    <span className="text-xs v-text-muted font-semibold">Added On</span>
+                    <span className="text-xs v-text-secondary tabular-nums">
+                      {new Date(selectedLead.created_at).toLocaleString([], {
+                        dateStyle: 'medium',
+                        timeStyle: 'short',
+                      })}
                     </span>
-                    {selectedLead.sentiment && (
-                      <span className={`text-xs font-medium px-2.5 py-0.5 rounded-full border ${
-                        selectedLead.sentiment === 'POSITIVE' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                        selectedLead.sentiment === 'NEGATIVE' ? 'bg-rose-50 text-rose-700 border-rose-200' :
-                        'bg-gray-50 text-gray-700 border-gray-200'
-                      }`}>
-                        {selectedLead.sentiment === 'POSITIVE' ? '😊 Positive' : selectedLead.sentiment === 'NEGATIVE' ? '😞 Negative' : '😐 Neutral'}
+                  </div>
+                )}
+
+                {/* LangGraph AI Card */}
+                {(selectedLead.confidence_score !== undefined ||
+                  selectedLead.sentiment ||
+                  selectedLead.review_notes) && (
+                  <div className="p-3.5 sm:p-4 bg-indigo-500/8 border border-indigo-500/20 rounded-xl space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] uppercase font-semibold text-indigo-500 flex items-center gap-1.5 tracking-wider">
+                        <Sparkles className="w-3.5 h-3.5" /> LangGraph AI Insights
                       </span>
+                      {selectedLead.sentiment && (
+                        <span
+                          className={`text-xs font-medium px-2.5 py-0.5 rounded-full border ${
+                            selectedLead.sentiment === 'POSITIVE'
+                              ? 'bg-emerald-500/12 text-emerald-600 border-emerald-500/25'
+                              : selectedLead.sentiment === 'NEGATIVE'
+                              ? 'bg-rose-500/12 text-rose-600 border-rose-500/25'
+                              : 'v-surface-muted v-text-secondary border-slate-500/20'
+                          }`}
+                        >
+                          {selectedLead.sentiment === 'POSITIVE'
+                            ? 'Positive'
+                            : selectedLead.sentiment === 'NEGATIVE'
+                            ? 'Negative'
+                            : 'Neutral'}
+                        </span>
+                      )}
+                    </div>
+
+                    {selectedLead.confidence_score !== undefined && (
+                      <div>
+                        <div className="flex justify-between text-xs v-text-secondary font-medium mb-1">
+                          <span>Evaluation Confidence</span>
+                          <span className="font-semibold v-text-primary tabular-nums">
+                            {(selectedLead.confidence_score * 100).toFixed(0)}%
+                          </span>
+                        </div>
+                        <div className="w-full h-2 bg-slate-500/20 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              selectedLead.confidence_score >= 0.8
+                                ? 'bg-emerald-500'
+                                : selectedLead.confidence_score >= 0.6
+                                ? 'bg-amber-500'
+                                : 'bg-rose-500'
+                            }`}
+                            style={{
+                              width: `${Math.min(
+                                Math.max(selectedLead.confidence_score * 100, 5),
+                                100
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedLead.review_notes && (
+                      <div className="v-surface-elevated p-3 rounded-xl text-xs v-text-secondary leading-relaxed">
+                        {selectedLead.review_notes}
+                      </div>
                     )}
                   </div>
+                )}
 
-                  {selectedLead.confidence_score !== undefined && (
-                    <div>
-                      <div className="flex justify-between text-xs text-gray-600 font-semibold mb-1">
-                        <span>Evaluation Confidence</span>
-                        <span className="font-semibold text-gray-900">{(selectedLead.confidence_score * 100).toFixed(0)}%</span>
-                      </div>
-                      <div className="w-full h-2.5 bg-gray-200/80 rounded-full overflow-hidden">
-                        <div 
-                          className={`h-full rounded-full transition-all ${
-                            selectedLead.confidence_score >= 0.8 ? 'bg-emerald-500' :
-                            selectedLead.confidence_score >= 0.6 ? 'bg-amber-500' : 'bg-rose-500'
-                          }`}
-                          style={{ width: `${Math.min(Math.max(selectedLead.confidence_score * 100, 5), 100)}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
+                {selectedLead.status !== 'PENDING' && onInspectTranscript && (
+                  <button
+                    onClick={() => {
+                      const target = selectedLead;
+                      setSelectedLead(null);
+                      onInspectTranscript(target);
+                    }}
+                    className="w-full py-2 px-3 rounded-xl v-surface-muted v-row-hover text-xs font-semibold text-blue-500 flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <span>Open Call Transcript in Logs</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
 
-                  {selectedLead.review_notes && (
-                    <div className="bg-white/80 p-2.5 rounded-xl border border-indigo-100/70 text-xs text-gray-700 leading-relaxed font-medium">
-                      {selectedLead.review_notes}
-                    </div>
-                  )}
+                {/* Operator Resolution Note */}
+                <div className="pt-1">
+                  <label className="block text-[11px] font-semibold v-text-muted uppercase tracking-wider mb-1">
+                    Resolution Note (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={resolutionNote}
+                    onChange={(e) => setResolutionNote(e.target.value)}
+                    placeholder="Add human review context before updating status..."
+                    className="w-full px-3 py-2 text-xs v-input rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/25"
+                  />
+                </div>
+              </div>
+
+              {/* Human-in-the-Loop Controls */}
+              <div className="mt-4 pt-3.5 border-t v-border shrink-0">
+                <p className="text-[11px] font-semibold v-text-muted uppercase tracking-wider mb-2">
+                  Human-in-the-loop Actions
+                </p>
+                <div className="grid grid-cols-2 gap-2 mb-2">
+                  <button
+                    onClick={() => handleStatusChange('QUALIFIED')}
+                    disabled={updatingStatus || selectedLead.status === 'QUALIFIED'}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-emerald-500/12 text-emerald-600 border border-emerald-500/25 hover:bg-emerald-500/20 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <ThumbsUp className="w-3.5 h-3.5" />
+                    Mark Qualified
+                  </button>
+                  <button
+                    onClick={() => handleStatusChange('NOT_INTERESTED')}
+                    disabled={updatingStatus || selectedLead.status === 'NOT_INTERESTED'}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-rose-500/12 text-rose-600 border border-rose-500/25 hover:bg-rose-500/20 transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <ThumbsDown className="w-3.5 h-3.5" />
+                    Not Interested
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => handleStatusChange('PENDING')}
+                    disabled={updatingStatus || selectedLead.status === 'PENDING'}
+                    className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl v-surface-muted v-row-hover v-text-secondary transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reset to Pending
+                  </button>
+                  <button
+                    onClick={() => handleDeleteLead(selectedLead._id)}
+                    disabled={updatingStatus}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-rose-500/10 text-rose-500 border border-rose-500/20 hover:bg-rose-500/20 transition-colors disabled:opacity-45"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Add Lead / Bulk CSV Import Modal */}
+      {showAddLeadModal &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-fade-in"
+            onClick={() => setShowAddLeadModal(false)}
+          >
+            <div
+              className="v-surface-elevated rounded-2xl w-full max-w-lg p-6 relative"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                onClick={() => setShowAddLeadModal(false)}
+                className="absolute top-4 right-4 p-1.5 rounded-lg v-text-muted v-row-hover"
+              >
+                <XCircle className="w-5 h-5" />
+              </button>
+
+              <h3 className="font-display text-base sm:text-lg font-semibold v-text-primary mb-1">
+                Add Prospects to {selectedCompany?.name || 'Campaign'}
+              </h3>
+              <p className="text-xs sm:text-sm v-text-muted mb-4">
+                Add a single contact or batch import from CSV to dial with your AI voice agent.
+              </p>
+
+              {/* Mode Switcher Tabs */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 v-surface-muted rounded-xl mb-4">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddModalMode('single');
+                    setAddLeadError('');
+                  }}
+                  className={`py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    addModalMode === 'single'
+                      ? 'v-surface-elevated text-blue-600 shadow-xs'
+                      : 'v-text-muted'
+                  }`}
+                >
+                  Single Prospect
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddModalMode('bulk');
+                    setAddLeadError('');
+                  }}
+                  className={`py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    addModalMode === 'bulk'
+                      ? 'v-surface-elevated text-blue-600 shadow-xs'
+                      : 'v-text-muted'
+                  }`}
+                >
+                  Bulk CSV / Paste
+                </button>
+              </div>
+
+              {addLeadError && (
+                <div className="mb-4 p-3 bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs font-semibold rounded-xl flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" /> {addLeadError}
                 </div>
               )}
+
+              <form onSubmit={handleAddLead} className="space-y-3.5">
+                {addModalMode === 'single' ? (
+                  <>
+                    <div>
+                      <label className="block text-xs font-semibold v-text-secondary mb-1">
+                        Full Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={newLeadName}
+                        onChange={(e) => setNewLeadName(e.target.value)}
+                        className="w-full px-3.5 py-2 text-xs sm:text-sm v-input rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500"
+                        placeholder="e.g. Rahul Sharma"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold v-text-secondary mb-1">
+                        Phone Number (E.164 with country code)
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={newLeadPhone}
+                        onChange={(e) => setNewLeadPhone(e.target.value)}
+                        className="w-full px-3.5 py-2 text-xs sm:text-sm v-input rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 font-mono"
+                        placeholder="e.g. +919876543210"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold v-text-secondary mb-1">
+                        Email Address (Optional)
+                      </label>
+                      <input
+                        type="email"
+                        value={newLeadEmail}
+                        onChange={(e) => setNewLeadEmail(e.target.value)}
+                        className="w-full px-3.5 py-2 text-xs sm:text-sm v-input rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500"
+                        placeholder="e.g. rahul@example.com"
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold v-text-secondary">
+                        Paste rows: Name, +Phone, Email
+                      </label>
+                      <label className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg v-surface-muted text-[11px] font-semibold text-blue-500 hover:underline">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Upload .csv</span>
+                        <input
+                          type="file"
+                          accept=".csv,.txt"
+                          onChange={handleCsvFileSelect}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                    <textarea
+                      rows={5}
+                      value={bulkText}
+                      onChange={(e) => setBulkText(e.target.value)}
+                      className="w-full p-3 text-xs font-mono v-code-box rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/25 resize-none"
+                      placeholder={'Rahul Sharma, +919876543210, rahul@example.com\nMaya Lin, +14155550199'}
+                    />
+                    <div className="flex items-center justify-between text-[11px] v-text-muted">
+                      <span>Detected valid contacts:</span>
+                      <span className="font-semibold text-blue-500 tabular-nums">
+                        {parsedBulkRows.length} {parsedBulkRows.length === 1 ? 'row' : 'rows'} ready
+                      </span>
+                    </div>
+                  </>
+                )}
+
+                <div className="pt-1">
+                  <button
+                    type="submit"
+                    disabled={addingLead || (addModalMode === 'bulk' && parsedBulkRows.length === 0)}
+                    className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl transition-all shadow-md active:scale-95 disabled:opacity-60 text-xs sm:text-sm"
+                  >
+                    {addingLead ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Plus className="w-4 h-4" />
+                    )}
+                    <span>
+                      {addingLead
+                        ? 'Importing...'
+                        : addModalMode === 'bulk'
+                        ? `Import ${parsedBulkRows.length} ${parsedBulkRows.length === 1 ? 'Lead' : 'Leads'}`
+                        : 'Add Lead to Campaign'}
+                    </span>
+                  </button>
+                </div>
+              </form>
             </div>
-
-            {/* Human-in-the-Loop Resolution Action Buttons */}
-            <div className="mt-4 pt-3.5 border-t border-gray-100 shrink-0">
-              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-2">
-                Human-in-the-loop actions
-              </p>
-              <div className="grid grid-cols-2 gap-2 mb-2">
-                <button
-                  onClick={() => handleStatusChange('QUALIFIED')}
-                  disabled={updatingStatus || selectedLead.status === 'QUALIFIED'}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed active:scale-95"
-                >
-                  <ThumbsUp className="w-3.5 h-3.5" />
-                  Mark Qualified
-                </button>
-                <button
-                  onClick={() => handleStatusChange('NOT_INTERESTED')}
-                  disabled={updatingStatus || selectedLead.status === 'NOT_INTERESTED'}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed active:scale-95"
-                >
-                  <ThumbsDown className="w-3.5 h-3.5" />
-                  Not Interested
-                </button>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => handleStatusChange('PENDING')}
-                  disabled={updatingStatus || selectedLead.status === 'PENDING'}
-                  className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-gray-50 text-gray-700 border border-gray-200 hover:bg-gray-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed active:scale-95"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  Reset to Pending
-                </button>
-                <button
-                  onClick={() => handleDeleteLead(selectedLead._id)}
-                  disabled={updatingStatus}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl bg-white text-rose-600 border border-rose-200 hover:bg-rose-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed active:scale-95"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Delete
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {/* Add Lead Modal */}
-      {showAddLeadModal && createPortal(
-        <div 
-          className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fade-in" 
-          onClick={() => setShowAddLeadModal(false)}
-        >
-          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 relative border border-gray-100" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => setShowAddLeadModal(false)} className="absolute top-4 right-4 p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100">
-              <XCircle className="w-5 h-5" />
-            </button>
-            <h3 className="text-base sm:text-lg font-semibold text-gray-900 mb-1">Add Custom Lead</h3>
-            <p className="text-xs sm:text-sm text-gray-500 mb-5 leading-relaxed">
-              Add a customer to test AI outbound qualification with any phone number.
-            </p>
-
-            {addLeadError && (
-              <div className="mb-4 p-3 bg-rose-50 border border-rose-100 text-rose-700 text-xs font-semibold rounded-xl flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" /> {addLeadError}
-              </div>
-            )}
-
-            <form onSubmit={handleAddLead} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Full Name</label>
-                <input 
-                  type="text" 
-                  required
-                  value={newLeadName}
-                  onChange={(e) => setNewLeadName(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-200/50 transition-all outline-none"
-                  placeholder="e.g. Rahul Sharma"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Phone Number (with country code)</label>
-                <input 
-                  type="text" 
-                  required
-                  value={newLeadPhone}
-                  onChange={(e) => setNewLeadPhone(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-200/50 transition-all outline-none font-mono"
-                  placeholder="e.g. +919876543210"
-                />
-                <p className="text-[11px] text-gray-400 mt-1">Include country code with + (e.g. +91 for India, +1 for US)</p>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">Email Address (Optional)</label>
-                <input 
-                  type="email" 
-                  value={newLeadEmail}
-                  onChange={(e) => setNewLeadEmail(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs sm:text-sm bg-gray-50 border border-gray-200 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-200/50 transition-all outline-none"
-                  placeholder="e.g. rahul@example.com"
-                />
-              </div>
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  disabled={addingLead}
-                  className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl transition-all shadow-md active:scale-95 disabled:opacity-70"
-                >
-                  {addingLead ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-                  <span>{addingLead ? 'Adding Lead...' : 'Add Lead to Campaign'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {/* Shimmer animation keyframes */}
-      <style dangerouslySetInnerHTML={{__html: `
-        @keyframes shimmer {
-          100% { transform: translateX(100%); }
-        }
-      `}} />
+          </div>,
+          document.body
+        )}
     </div>
   );
 };

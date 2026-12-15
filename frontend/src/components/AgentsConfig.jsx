@@ -1,10 +1,20 @@
-import React, { useState, useEffect } from 'react';
-import { getCompanies, updateCompanyInstructions } from '../api';
-import { 
-  Bot, Save, AlertCircle, Loader2, CheckCircle, Sparkles, 
-  RotateCcw, Building2, Code2, Layers
+import { useState, useEffect, useRef } from 'react';
+import { updateCompanyInstructions } from '../api';
+import {
+  Bot,
+  Save,
+  AlertCircle,
+  Loader2,
+  CheckCircle,
+  RotateCcw,
+  Building2,
+  Code2,
+  Layers,
+  Eye,
+  Sparkles,
 } from 'lucide-react';
 import PipelineVisualizer from './PipelineVisualizer';
+import SelectMenu from './SelectMenu';
 
 const PROMPT_TEMPLATES = {
   REAL_ESTATE: `You are an AI sales assistant for Dream Homes Realty calling interested prospects.
@@ -13,56 +23,50 @@ Your goals:
 2. If interested, inquire about their timeframe (e.g., within 3 months), property type (residential, land, commercial), and target location.
 3. Keep answers concise, natural, and friendly.
 4. If they decline or request no calls, respect their choice immediately and end the call politely.`,
-  
+
   MORTGAGE: `You are an AI loan advisor for Premier Mortgage Partners.
 Your goals:
 1. Verify if the customer is seeking pre-approval or refinancing for a home loan.
 2. Inquire about their approximate credit tier and down payment readiness.
 3. Collect their preferred timeline for home purchase.
 4. Thank them and confirm a loan specialist will follow up with loan estimates.`,
-  
+
   B2B_SAAS: `You are an AI sales executive for TechFlow Enterprise.
 Your goals:
 1. Confirm if the lead is actively exploring workflow automation software for their team.
 2. Identify current challenges and approximate team seat count.
 3. Book a discovery demo session for qualified teams.
-4. Maintain a professional, consultative, and articulate demeanor throughout.`
+4. Maintain a professional, consultative, and articulate demeanor throughout.`,
 };
 
-const AgentsConfig = () => {
-  const [companies, setCompanies] = useState([]);
-  const [selectedCompanyId, setSelectedCompanyId] = useState('');
-  const [instructions, setInstructions] = useState('');
-  const [loading, setLoading] = useState(false);
+const AgentsConfig = ({
+  companies = [],
+  selectedCompanyId = '',
+  onSelectCompany,
+  onInstructionsSaved,
+}) => {
+  const selectedCompany = companies.find((c) => c._id === selectedCompanyId);
+  const [instructions, setInstructions] = useState(
+    () => selectedCompany?.instructions || ''
+  );
+  const [viewMode, setViewMode] = useState('edit'); // 'edit' | 'preview'
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
 
-  useEffect(() => {
-    fetchCompanies();
-  }, []);
+  const savedInstructions = selectedCompany?.instructions || '';
+  const hasUnsavedChanges = instructions !== savedInstructions;
 
+  // Sync initial instructions if companies list loads asynchronously after mount
+  const prevSavedRef = useRef(savedInstructions);
   useEffect(() => {
-    const company = companies.find(c => c._id === selectedCompanyId);
-    if (company) {
-      setInstructions(company.instructions || '');
+    if (prevSavedRef.current !== savedInstructions) {
+      prevSavedRef.current = savedInstructions;
+      const id = requestAnimationFrame(() => setInstructions(savedInstructions));
+      return () => cancelAnimationFrame(id);
     }
-  }, [selectedCompanyId, companies]);
-
-  const fetchCompanies = async () => {
-    setLoading(true);
-    try {
-      const data = await getCompanies();
-      setCompanies(data.companies || []);
-      if (data.companies && data.companies.length > 0) {
-        setSelectedCompanyId(data.companies[0]._id);
-      }
-    } catch (err) {
-      setError('Failed to load tenants.');
-    } finally {
-      setLoading(false);
-    }
-  };
+    return undefined;
+  }, [savedInstructions]);
 
   const handleSave = async () => {
     if (!selectedCompanyId) return;
@@ -70,6 +74,7 @@ const AgentsConfig = () => {
     setError('');
     try {
       await updateCompanyInstructions(selectedCompanyId, instructions);
+      onInstructionsSaved?.(selectedCompanyId, instructions);
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch (err) {
@@ -82,123 +87,182 @@ const AgentsConfig = () => {
   const applyTemplate = (templateKey) => {
     if (PROMPT_TEMPLATES[templateKey]) {
       setInstructions(PROMPT_TEMPLATES[templateKey]);
+      setViewMode('edit');
     }
   };
 
-  const selectedCompany = companies.find((c) => c._id === selectedCompanyId);
+  const compiledPreview = `You are an AI assistant calling on behalf of ${
+    selectedCompany?.name || 'Your Company'
+  }.\nYou are speaking with {{customer.name}}.\n${instructions}\nYour goal is to qualify the lead and collect information. Keep the conversation concise and natural.`;
+
   const charCount = instructions.length;
-  const lineCount = instructions.split('\n').length;
+  const lineCount = instructions ? instructions.split('\n').length : 0;
+  const approxTokens = Math.max(Math.ceil(charCount / 4), 0);
 
   return (
-    <div className="space-y-3 sm:space-y-3.5 flex-1 min-h-0 flex flex-col overflow-hidden h-full animate-fade-in">
-      
+    <div className="space-y-3 sm:space-y-3.5 flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden lg:h-full animate-fade-in">
       {/* Header */}
-      <div className="glass-panel rounded-2xl p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 relative overflow-hidden shrink-0 border border-white/70">
-        <div className="absolute top-0 left-0 w-2 h-full bg-gradient-to-b from-indigo-500 to-purple-500" />
-        
+      <div className="v-surface rounded-2xl p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 relative z-20 shrink-0">
+        <div className="absolute top-0 left-0 w-1.5 h-full rounded-l-2xl bg-gradient-to-b from-indigo-500 to-purple-500" />
+
         <div className="pl-2.5 sm:pl-3">
-          <h2 className="text-lg sm:text-xl font-semibold text-gray-900 tracking-tight flex items-center gap-2">
-            <Bot className="w-5 h-5 sm:w-6 sm:h-6 text-indigo-600" />
-            Voice Agents Configuration
-          </h2>
-          <p className="text-xs sm:text-sm text-gray-500 mt-0.5 sm:mt-1 max-w-xl leading-relaxed">
-            Configure dynamic system prompts, tone instructions, and behavioral rules per tenant space.
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="font-display text-lg sm:text-xl font-semibold v-text-primary tracking-tight flex items-center gap-2">
+              <Bot className="w-5 h-5 text-indigo-500" />
+              Voice Agent Studio
+            </h2>
+            {hasUnsavedChanges && (
+              <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/12 text-amber-600 border border-amber-500/25">
+                Unsaved draft
+              </span>
+            )}
+          </div>
+          <p className="text-xs sm:text-sm v-text-muted mt-0.5 leading-relaxed">
+            Author dynamic tenant system prompts and inspect the 4-node LangGraph evaluation architecture.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 sm:gap-3 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-64 group">
-            <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 group-hover:text-indigo-500 transition-colors pointer-events-none" />
-            <select
-              value={selectedCompanyId}
-              onChange={(e) => setSelectedCompanyId(e.target.value)}
-              className="appearance-none block w-full rounded-xl border border-gray-200/90 bg-white/70 py-2 sm:py-2.5 pl-9 pr-8 text-xs sm:text-sm font-semibold text-gray-900 shadow-2xs focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all hover:bg-white cursor-pointer"
-            >
-              <option value="" disabled>Select Tenant Space</option>
-              {companies.map((c) => (
-                <option key={c._id} value={c._id}>{c.name}</option>
-              ))}
-            </select>
-            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2.5 text-gray-400">
-              <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-              </svg>
+        <div className="flex items-center gap-2 w-full md:w-auto">
+          <SelectMenu
+            value={selectedCompanyId}
+            onChange={(val) => onSelectCompany?.(val)}
+            options={companies.map((c) => ({ value: c._id, label: c.name }))}
+            placeholder="Select Tenant Space"
+            icon={Building2}
+            className="flex-1 md:w-56 lg:hidden"
+            ariaLabel="Select workspace"
+          />
+
+          {selectedCompany && (
+            <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl v-surface-muted text-xs font-medium v-text-secondary">
+              <Building2 className="w-3.5 h-3.5 text-indigo-500" />
+              <span>{selectedCompany.name}</span>
             </div>
-          </div>
+          )}
         </div>
       </div>
 
       {error && (
-        <div className="bg-rose-50/95 border border-rose-200 text-rose-700 p-3 sm:p-4 rounded-xl flex items-start gap-3 shadow-2xs animate-fade-in shrink-0">
-          <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
-          <p className="text-xs sm:text-sm font-semibold">{error}</p>
+        <div className="bg-rose-500/10 border border-rose-500/25 text-rose-500 p-3 rounded-xl flex items-center gap-2.5 shrink-0">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <p className="text-xs sm:text-sm font-medium">{error}</p>
         </div>
       )}
 
       {selectedCompanyId && (
-        <div className="glass-panel rounded-2xl p-4 sm:p-6 flex-1 min-h-0 overflow-y-auto custom-scrollbar border border-gray-200/70 shadow-sm space-y-6">
-          
-          {/* Prompt Editor Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-100">
+        <div className="v-surface rounded-2xl p-4 sm:p-6 flex-1 lg:min-h-0 lg:overflow-y-auto custom-scrollbar space-y-6">
+          {/* Prompt Studio Header */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b v-border">
             <div>
-              <h3 className="text-sm sm:text-base font-semibold text-gray-900 flex items-center gap-2">
-                <Code2 className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600" />
+              <h3 className="font-display text-sm sm:text-base font-semibold v-text-primary flex items-center gap-2">
+                <Code2 className="w-4 h-4 text-indigo-500" />
                 {selectedCompany?.name || 'Agent'} — System Prompt
               </h3>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Injected dynamically into Vapi call assistants and LangGraph evaluation state.
+              <p className="text-xs v-text-muted mt-0.5">
+                Injected dynamically into Vapi voice assistants at dial time.
               </p>
             </div>
 
-            {/* Quick Templates Selector */}
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              <span className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider shrink-0 mr-1">
-                Templates:
-              </span>
-              <button
-                onClick={() => applyTemplate('REAL_ESTATE')}
-                className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors shrink-0"
-              >
-                Real Estate
-              </button>
-              <button
-                onClick={() => applyTemplate('MORTGAGE')}
-                className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors shrink-0"
-              >
-                Mortgage
-              </button>
-              <button
-                onClick={() => applyTemplate('B2B_SAAS')}
-                className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-colors shrink-0"
-              >
-                B2B SaaS
-              </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Industry Presets */}
+              <div className="flex items-center gap-1.5 overflow-x-auto">
+                <span className="text-[11px] font-semibold v-text-muted uppercase tracking-wider shrink-0 mr-0.5">
+                  Presets:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => applyTemplate('REAL_ESTATE')}
+                  className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-indigo-500/12 text-indigo-500 hover:bg-indigo-500/20 transition-colors shrink-0"
+                >
+                  Real Estate
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyTemplate('MORTGAGE')}
+                  className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-indigo-500/12 text-indigo-500 hover:bg-indigo-500/20 transition-colors shrink-0"
+                >
+                  Mortgage
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyTemplate('B2B_SAAS')}
+                  className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-indigo-500/12 text-indigo-500 hover:bg-indigo-500/20 transition-colors shrink-0"
+                >
+                  B2B SaaS
+                </button>
+              </div>
+
+              {/* Edit vs Runtime Preview Switch */}
+              <div className="flex items-center gap-1 p-1 v-surface-muted rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('edit')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                    viewMode === 'edit' ? 'v-surface-elevated text-indigo-500' : 'v-text-muted'
+                  }`}
+                >
+                  Editor
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('preview')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors ${
+                    viewMode === 'preview' ? 'v-surface-elevated text-indigo-500' : 'v-text-muted'
+                  }`}
+                >
+                  <Eye className="w-3 h-3" />
+                  Runtime Preview
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Text Area */}
+          {/* Prompt Editor or Runtime Preview */}
           <div className="relative">
-            <textarea
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-              rows={8}
-              className="w-full rounded-2xl border border-gray-200/90 p-4 text-xs sm:text-sm text-gray-800 font-mono focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all shadow-inner bg-gray-50/60 resize-none leading-relaxed outline-none"
-              placeholder="Enter system instructions for this tenant's AI voice agent..."
-            />
-            <div className="absolute bottom-3 right-3 text-[11px] font-semibold text-gray-400 bg-white/90 px-2 py-0.5 rounded-md border border-gray-200/60 shadow-2xs">
-              {charCount} chars • {lineCount} lines
+            {viewMode === 'edit' ? (
+              <textarea
+                value={instructions}
+                onChange={(e) => setInstructions(e.target.value)}
+                rows={8}
+                className="w-full rounded-2xl v-code-box p-4 text-xs sm:text-sm font-mono focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all resize-none leading-relaxed outline-none"
+                placeholder="Enter behavioral instructions for this tenant's AI voice agent..."
+              />
+            ) : (
+              <div className="rounded-2xl v-code-box p-4 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-500">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Assembled Runtime System Message (sent to Vapi)
+                </div>
+                <pre className="text-xs sm:text-sm font-mono v-text-secondary whitespace-pre-wrap leading-relaxed">
+                  {compiledPreview}
+                </pre>
+              </div>
+            )}
+
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium v-text-muted tabular-nums">
+              <span>
+                {charCount} chars · {lineCount} lines · ~{approxTokens} est. tokens
+              </span>
+              <span>Applies immediately to next outbound dial &amp; WebRTC calls</span>
             </div>
           </div>
 
-          {/* Action Row */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
-            <p className="text-xs text-gray-400 leading-relaxed">
-              Updates take effect immediately on all subsequent outbound campaign dials and web calls.
-            </p>
+          {/* Save & Reset Controls */}
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
+            {hasUnsavedChanges && (
+              <button
+                type="button"
+                onClick={() => setInstructions(savedInstructions)}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold v-surface-muted v-row-hover v-text-secondary transition-all"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Revert Changes
+              </button>
+            )}
             <button
               onClick={handleSave}
               disabled={saving}
-              className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-md active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed shrink-0"
+              className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-md shadow-indigo-500/20 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
             >
               {saving ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -209,28 +273,33 @@ const AgentsConfig = () => {
             </button>
           </div>
 
-          {/* LangGraph Pipeline Section */}
-          <div className="pt-6 border-t border-gray-200/80">
-            <div className="flex items-center gap-2 mb-2">
-              <Layers className="w-5 h-5 text-indigo-600" />
-              <h3 className="text-sm sm:text-base font-semibold text-gray-900">
-                LangGraph Decision Engine
-              </h3>
+          {/* Interactive LangGraph Pipeline Section */}
+          <div className="pt-5 border-t v-border">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <div className="flex items-center gap-2">
+                <Layers className="w-4 h-4 text-indigo-500" />
+                <h3 className="font-display text-sm sm:text-base font-semibold v-text-primary">
+                  LangGraph Decision Engine
+                </h3>
+              </div>
+              <span className="text-[11px] v-text-muted hidden sm:inline">
+                Click any node to inspect architecture
+              </span>
             </div>
-            <p className="text-xs text-gray-500 mb-4 max-w-xl">
-              Multi-node autonomous workflow with sentiment pre-analysis, structured evaluation, and confidence routing.
+            <p className="text-xs v-text-muted mb-3.5 max-w-2xl">
+              Autonomous 4-node evaluation pipeline with pre-node sentiment isolation, multi-layer fallback extraction, and a 0.60 confidence threshold gate.
             </p>
             <PipelineVisualizer />
           </div>
         </div>
       )}
 
-      {/* Success Toast */}
+      {/* Save Confirmation Toast (clear of mobile bottom dock) */}
       {saveSuccess && (
-        <div className="fixed bottom-6 right-6 z-50 animate-fade-in">
-          <div className="flex items-center gap-2.5 bg-emerald-600 text-white px-4 py-3 rounded-xl shadow-xl shadow-emerald-600/20 text-xs sm:text-sm font-semibold">
+        <div className="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-50 animate-fade-in">
+          <div className="flex items-center gap-2 bg-emerald-600 text-white px-4 py-2.5 rounded-xl shadow-xl shadow-emerald-600/25 text-xs sm:text-sm font-semibold">
             <CheckCircle className="w-4 h-4 shrink-0" />
-            <span>Agent instructions saved successfully!</span>
+            <span>Agent prompt saved to workspace</span>
           </div>
         </div>
       )}

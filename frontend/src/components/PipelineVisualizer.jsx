@@ -1,128 +1,149 @@
-import React from 'react';
-import { Play, Brain, ShieldAlert, Database, Activity, Sparkles } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  Play,
+  Brain,
+  ShieldAlert,
+  Database,
+  Activity,
+  ArrowRight,
+  Sparkles,
+} from 'lucide-react';
 
-const NodeCard = ({ title, desc, icon: Icon, colorClass, gradientClass, tag }) => (
-  <div className="relative flex flex-col items-center justify-center p-4 rounded-2xl border border-gray-100/80 bg-white shadow-md w-48 sm:w-52 z-10 hover:scale-105 transition-all cursor-default shrink-0">
-    <div className={`absolute inset-0 bg-gradient-to-br ${gradientClass} opacity-10 rounded-2xl`}></div>
-    {tag && (
-      <span className="absolute -top-2.5 px-2 py-0.5 rounded-full text-[9px] font-semibold uppercase tracking-wider bg-white shadow-2xs border border-gray-100 text-gray-600">
-        {tag}
-      </span>
-    )}
-    <div className={`w-11 h-11 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center mb-2.5 shadow-sm ${colorClass}`}>
-      <Icon className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
-    </div>
-    <h4 className="font-semibold text-gray-900 text-xs sm:text-sm text-center tracking-tight">{title}</h4>
-    <p className="text-[10px] sm:text-[11px] text-gray-500 text-center mt-1 leading-tight font-medium">{desc}</p>
-  </div>
-);
+const NODES = [
+  {
+    id: 'sentiment',
+    step: '01',
+    title: 'Sentiment Analysis',
+    shortDesc: 'Detects POSITIVE, NEUTRAL, or NEGATIVE tone before qualification.',
+    tag: 'Pre-Node',
+    icon: Activity,
+    iconBg: 'bg-blue-600',
+    accentBorder: 'border-blue-500/40 ring-2 ring-blue-500/20',
+    specTitle: 'sentiment_analysis_node',
+    specSummary:
+      'Isolates caller emotional tone first so downstream evaluation does not conflate politeness with buying intent.',
+    stack: 'Structured LLM (SentimentResult) → Single-word prompt → _heuristic_sentiment',
+  },
+  {
+    id: 'evaluate',
+    step: '02',
+    title: 'Lead Evaluation',
+    shortDesc: 'Scores QUALIFIED / NOT_INTERESTED + numeric confidence (0.0–1.0).',
+    tag: '3-Layer Resilience',
+    icon: Brain,
+    iconBg: 'bg-indigo-600',
+    accentBorder: 'border-indigo-500/40 ring-2 ring-indigo-500/20',
+    specTitle: 'evaluation_node',
+    specSummary:
+      'Runs triple-layer extraction: Pydantic schema binding, raw JSON regex extraction + fast 8B retry, then domain heuristic cues.',
+    stack: 'Groq llama-3.3-70b-versatile / OpenAI → llama-3.1-8b-instant JSON → Heuristics',
+  },
+  {
+    id: 'confidence',
+    step: '03',
+    title: 'Confidence Gate',
+    shortDesc: 'Routes uncertain outcomes (< 0.60) to NEEDS_REVIEW human queue.',
+    tag: 'HITL Guard',
+    icon: ShieldAlert,
+    iconBg: 'bg-amber-500',
+    accentBorder: 'border-amber-500/40 ring-2 ring-amber-500/20',
+    specTitle: 'route_after_evaluation → confidence_check_node',
+    specSummary:
+      'Deterministic conditional edge checks confidence_score < 0.60 and intercepts ambiguous transcripts for supervisor review.',
+    stack: 'Conditional Graph Edge (Score < 0.60 → Override to NEEDS_REVIEW)',
+  },
+  {
+    id: 'persist',
+    step: '04',
+    title: 'State & Live Sync',
+    shortDesc: 'Writes MongoDB status + reasoning and pushes WebSocket update.',
+    tag: 'Auto-Sync',
+    icon: Database,
+    iconBg: 'bg-emerald-600',
+    accentBorder: 'border-emerald-500/40 ring-2 ring-emerald-500/20',
+    specTitle: 'state_update_node + manager.broadcast',
+    specSummary:
+      'Persists final status, confidence, sentiment, and review_notes to customers and call_logs, then broadcasts live UI updates.',
+    stack: 'MongoDB Motor Async + FastAPI /api/ws/leads WebSocket',
+  },
+];
 
 const PipelineVisualizer = () => {
+  const [selectedNodeId, setSelectedNodeId] = useState('evaluate');
+  const activeNode = NODES.find((n) => n.id === selectedNodeId) || NODES[0];
+
   return (
-    <div className="w-full bg-gradient-to-br from-gray-50/90 to-blue-50/30 rounded-2xl p-4 sm:p-8 border border-gray-200/70 overflow-x-auto custom-scrollbar relative">
-      
-      {/* Scroll indicator hint for mobile */}
-      <div className="sm:hidden flex items-center justify-end gap-1 text-[10px] font-semibold text-gray-400 mb-2">
-        <span>Scroll horizontally to view pipeline</span> →
+    <div className="w-full v-surface-muted rounded-2xl p-4 sm:p-5 space-y-4">
+      {/* Top Flow Strip (Scrollable gracefully on narrow mobile, responsive grid on desktop) */}
+      <div className="overflow-x-auto custom-scrollbar pb-1">
+        <div className="min-w-[740px] flex items-center justify-between gap-2.5">
+          {/* START Token */}
+          <div className="flex flex-col items-center shrink-0 px-1">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-slate-800 to-slate-900 border border-white/15 flex items-center justify-center shadow-sm">
+              <Play className="w-4 h-4 text-white ml-0.5" />
+            </div>
+            <span className="text-[10px] font-semibold v-text-muted mt-1.5 tracking-wider">
+              START
+            </span>
+          </div>
+
+          {NODES.map((node) => {
+            const Icon = node.icon;
+            const isSelected = node.id === selectedNodeId;
+            return (
+              <React.Fragment key={node.id}>
+                <ArrowRight className="w-4 h-4 v-text-muted shrink-0 opacity-60" />
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedNodeId(node.id)}
+                  className={`flex-1 min-w-[150px] text-left p-3.5 rounded-2xl v-surface-elevated transition-all cursor-pointer relative ${
+                    isSelected
+                      ? node.accentBorder
+                      : 'hover:border-blue-400/40 opacity-90 hover:opacity-100'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <div
+                      className={`w-8 h-8 rounded-xl ${node.iconBg} flex items-center justify-center text-white shadow-xs`}
+                    >
+                      <Icon className="w-4 h-4" />
+                    </div>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full v-surface-muted v-text-muted uppercase tracking-wider">
+                      {node.tag}
+                    </span>
+                  </div>
+                  <h4 className="font-semibold v-text-primary text-xs sm:text-sm tracking-tight">
+                    {node.step}. {node.title}
+                  </h4>
+                  <p className="text-[11px] v-text-muted mt-1 leading-snug line-clamp-2">
+                    {node.shortDesc}
+                  </p>
+                </button>
+              </React.Fragment>
+            );
+          })}
+        </div>
       </div>
 
-      <div className="min-w-[820px] flex items-center justify-center gap-5 relative py-12">
-        
-        {/* Animated Flow Lines (Background) */}
-        <div className="absolute top-1/2 left-12 right-12 h-1.5 bg-gray-200/80 -translate-y-1/2 z-0 rounded-full overflow-hidden">
-          <div className="h-full bg-gradient-to-r from-blue-500 via-purple-500 to-emerald-500 w-1/3 animate-[flow_2s_linear_infinite]"></div>
-        </div>
-
-        {/* Branching Lines */}
-        <div className="absolute top-1/2 left-[535px] w-[130px] h-[100px] border-t-2 border-r-2 border-dashed border-amber-300 rounded-tr-3xl -translate-y-full z-0 overflow-hidden">
-          <div className="w-full h-full border-t-2 border-r-2 border-amber-400 opacity-60 rounded-tr-3xl animate-pulse"></div>
-        </div>
-        <div className="absolute top-1/2 left-[665px] w-[40px] h-[100px] border-b-2 border-l-2 border-dashed border-amber-300 rounded-bl-3xl -translate-y-0 z-0">
-          <div className="w-full h-full border-b-2 border-l-2 border-amber-400 opacity-60 rounded-bl-3xl animate-pulse"></div>
-        </div>
-
-        {/* START Node */}
-        <div className="flex flex-col items-center z-10 w-16 shrink-0">
-          <div className="w-8 h-8 rounded-xl bg-gray-900 flex items-center justify-center shadow-md animate-pulse">
-            <Play className="w-4 h-4 text-white ml-0.5" />
+      {/* Selected Node Interactive Inspector */}
+      <div className="v-surface-elevated rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+            <span className="text-xs font-semibold font-mono v-text-primary truncate">
+              {activeNode.specTitle}
+            </span>
           </div>
-          <span className="text-[10px] font-semibold text-gray-400 mt-2 tracking-wider">START</span>
+          <p className="text-xs v-text-secondary leading-relaxed">
+            {activeNode.specSummary}
+          </p>
         </div>
 
-        {/* Node 1: Sentiment */}
-        <NodeCard 
-          title="1. Sentiment Analysis" 
-          desc="Determines POSITIVE, NEUTRAL, or NEGATIVE tone." 
-          icon={Activity} 
-          colorClass="bg-blue-600"
-          gradientClass="from-blue-400 to-cyan-300"
-          tag="Pre-Node"
-        />
-
-        {/* Node 2: Evaluation */}
-        <NodeCard 
-          title="2. Lead Evaluation" 
-          desc="Calculates QUALIFIED or NOT_INTERESTED + Confidence %." 
-          icon={Brain} 
-          colorClass="bg-purple-600"
-          gradientClass="from-purple-400 to-pink-400"
-          tag="LLM + Fallback"
-        />
-
-        {/* Branching Decision Nodes */}
-        <div className="flex flex-col gap-12 relative z-10 shrink-0">
-          
-          {/* Node 3: Confidence Check (Top Branch) */}
-          <div className="absolute -top-[125px] left-0">
-            <div className="flex items-center gap-1.5 mb-2 ml-3">
-              <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200/80 shadow-2xs">
-                Score &lt; 0.60
-              </span>
-            </div>
-            <NodeCard 
-              title="3. Human Review" 
-              desc="Routes uncertain calls to NEEDS_REVIEW queue." 
-              icon={ShieldAlert} 
-              colorClass="bg-amber-500"
-              gradientClass="from-orange-400 to-amber-300"
-              tag="Confidence Gate"
-            />
-          </div>
-
-          {/* Node 4: State Update (Main Branch) */}
-          <div className="mt-2">
-            <div className="flex items-center gap-1.5 mb-2 ml-3">
-              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/80 shadow-2xs">
-                Score &ge; 0.60
-              </span>
-            </div>
-            <NodeCard 
-              title="4. State Update" 
-              desc="Persists status & broadcasts WebSocket update." 
-              icon={Database} 
-              colorClass="bg-emerald-600"
-              gradientClass="from-green-400 to-emerald-300"
-              tag="Auto-Approve"
-            />
-          </div>
+        <div className="sm:max-w-xs shrink-0 px-3 py-2 rounded-xl v-code-box text-[11px] font-mono v-text-secondary">
+          {activeNode.stack}
         </div>
-
-        {/* END Node */}
-        <div className="flex flex-col items-center z-10 w-16 ml-8 shrink-0">
-          <div className="w-8 h-8 rounded-xl bg-gray-900 flex items-center justify-center shadow-md">
-            <div className="w-3 h-3 bg-white rounded-full"></div>
-          </div>
-          <span className="text-[10px] font-semibold text-gray-400 mt-2 tracking-wider">END</span>
-        </div>
-
       </div>
-
-      <style dangerouslySetInnerHTML={{__html: `
-        @keyframes flow {
-          0% { transform: translateX(-100%); }
-          100% { transform: translateX(400%); }
-        }
-      `}} />
     </div>
   );
 };
