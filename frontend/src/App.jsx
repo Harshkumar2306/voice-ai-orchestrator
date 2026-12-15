@@ -33,8 +33,6 @@ import {
   Sun,
   Plus,
   Building2,
-  Wifi,
-  WifiOff,
   RefreshCw,
   Bot,
   AlertCircle,
@@ -590,35 +588,6 @@ function App() {
                   Orchestrator
                 </p>
               </div>
-            </div>
-
-            {/* Compact Live WebSocket Telemetry Pill */}
-            <div
-              className={`hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ml-2 ${
-                effectiveWsStatus === 'connected'
-                  ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
-                  : effectiveWsStatus === 'paused'
-                  ? 'bg-slate-500/10 v-text-muted border-slate-500/20'
-                  : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
-              }`}
-              title="Real-time WebSocket stream status"
-            >
-              {effectiveWsStatus === 'connected' ? (
-                <>
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  Live Sync
-                </>
-              ) : effectiveWsStatus === 'paused' ? (
-                <>
-                  <WifiOff className="w-3 h-3" />
-                  Manual Sync
-                </>
-              ) : (
-                <>
-                  <Wifi className="w-3 h-3 animate-pulse" />
-                  Syncing...
-                </>
-              )}
             </div>
           </div>
 
