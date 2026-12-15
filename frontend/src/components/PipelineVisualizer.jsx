@@ -179,29 +179,29 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
       </div>
 
       {/* Selected Node Interactive Inspector */}
-      <div className="v-surface-elevated rounded-xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-1 min-w-0">
-          <div className="flex items-center gap-2">
+      <div className="v-surface-elevated rounded-xl p-3.5 sm:p-4 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
             <span className="text-xs font-semibold font-mono v-text-primary truncate">
               {activeNode.specTitle}
             </span>
           </div>
-          <p className="text-xs v-text-secondary leading-relaxed">{activeNode.specSummary}</p>
-        </div>
-
-        <div className="flex flex-col sm:items-end gap-2 shrink-0">
-          <div className="sm:max-w-xs px-3 py-1.5 rounded-xl v-code-box text-[11px] font-mono v-text-secondary">
-            {activeNode.stack}
-          </div>
           <button
             type="button"
             onClick={() => setShowSandbox((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-500/12 text-indigo-600 border border-indigo-500/25 hover:bg-indigo-500/20 transition-colors self-start sm:self-end"
+            className="inline-flex items-center gap-1.5 px-3 h-8 rounded-xl text-xs font-semibold bg-indigo-500/12 text-indigo-600 border border-indigo-500/25 hover:bg-indigo-500/20 transition-colors shrink-0"
           >
             <FlaskConical className="w-3.5 h-3.5" />
             {showSandbox ? 'Hide Live Simulator' : 'Test Pipeline Live'}
           </button>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs v-text-secondary leading-relaxed">{activeNode.specSummary}</p>
+          <div className="sm:max-w-xs shrink-0 px-3 py-1.5 rounded-xl v-code-box text-[11px] font-mono v-text-secondary">
+            {activeNode.stack}
+          </div>
         </div>
       </div>
 

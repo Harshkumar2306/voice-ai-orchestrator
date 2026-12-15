@@ -585,12 +585,12 @@ const CallLogs = ({
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Sentiment Chips */}
-            <div className="flex items-center gap-1 p-1 v-input rounded-xl">
+            <div className="flex items-center gap-1 px-1 h-9 v-input rounded-xl">
               {['ALL', 'POSITIVE', 'NEUTRAL', 'NEGATIVE'].map((s) => (
                 <button
                   key={s}
                   onClick={() => setSentimentFilter(s)}
-                  className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors ${
+                  className={`px-2.5 h-7 rounded-lg text-[11px] font-semibold transition-colors ${
                     sentimentFilter === s
                       ? 'bg-orange-500 text-white'
                       : 'v-text-muted v-row-hover'

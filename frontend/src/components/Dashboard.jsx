@@ -27,7 +27,6 @@ import {
   ThumbsDown,
   ChevronRight,
   Mail,
-  Calendar,
   Upload,
   Volume2,
   VolumeX,
@@ -136,9 +135,9 @@ const AnimatedCounter = ({
   return (
     <button
       onClick={onClick}
-      className={`v-surface rounded-2xl p-3 sm:p-3.5 flex items-center gap-2.5 group transition-all text-left w-full relative overflow-hidden ${
+      className={`v-surface rounded-2xl p-3 sm:p-4 h-full flex items-center gap-3 group transition-all text-left w-full relative overflow-hidden ${
         isActive
-          ? 'ring-2 ring-blue-500/40 border-blue-500/40 -translate-y-0.5'
+          ? 'ring-2 ring-blue-500/45 border-blue-500/40'
           : 'hover:border-blue-400/40 hover:-translate-y-0.5'
       }`}
     >
@@ -155,9 +154,6 @@ const AnimatedCounter = ({
           {label}
         </p>
       </div>
-      {isActive && (
-        <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
-      )}
     </button>
   );
 };
@@ -833,7 +829,7 @@ const Dashboard = ({
           </div>
 
           {/* Conversion Telemetry Card */}
-          <div className="col-span-2 lg:col-span-4 v-surface rounded-2xl px-4 py-3 flex items-center gap-3.5">
+          <div className="col-span-2 lg:col-span-4 h-full v-surface rounded-2xl px-4 py-3 sm:py-3.5 flex items-center gap-3.5">
             <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
               <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56">
                 <circle
@@ -1013,7 +1009,7 @@ const Dashboard = ({
           </div>
 
           {/* Filter Pills */}
-          <div className="px-3 sm:px-5 py-2 border-b v-border flex items-center gap-1.5 overflow-x-auto custom-scrollbar shrink-0">
+          <div className="px-3 sm:px-5 py-2 border-b v-border flex flex-wrap items-center gap-1.5 shrink-0">
             {filterTabs.map((tab) => {
               const isActive = statusFilter === tab.id;
               return (
@@ -1176,14 +1172,9 @@ const Dashboard = ({
                                 )}
                               </div>
                             ) : (
-                              <span className="text-[11px] v-text-muted flex items-center gap-1">
+                              <span className="text-[11px] v-text-muted inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md v-surface-muted">
                                 <Activity className="w-3 h-3 opacity-60" />
-                                {customer.created_at
-                                  ? new Date(customer.created_at).toLocaleDateString([], {
-                                      month: 'short',
-                                      day: 'numeric',
-                                    })
-                                  : 'Awaiting call'}
+                                Awaiting call
                               </span>
                             )}
                           </td>
@@ -1278,15 +1269,10 @@ const Dashboard = ({
                                 {customer.sentiment || 'NEUTRAL'}
                               </span>
                             ) : (
-                              <>
-                                <Calendar className="w-3 h-3" />
-                                {customer.created_at
-                                  ? new Date(customer.created_at).toLocaleDateString([], {
-                                      month: 'short',
-                                      day: 'numeric',
-                                    })
-                                  : 'Recent'}
-                              </>
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md v-surface-muted">
+                                <Activity className="w-3 h-3 opacity-60" />
+                                Awaiting call
+                              </span>
                             )}
                           </span>
 

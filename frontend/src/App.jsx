@@ -622,31 +622,31 @@ function App() {
           </div>
 
           {/* Right Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Quick Theme Switch */}
             <button
               onClick={() => handleToggleSetting('dark_mode')}
-              className="p-2 rounded-xl v-text-muted hover:text-blue-500 v-row-hover transition-colors"
+              className="w-9 h-9 rounded-xl v-text-muted hover:text-blue-500 v-row-hover flex items-center justify-center transition-colors"
               aria-label="Toggle dark mode"
               title={settings.dark_mode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             >
-              {settings.dark_mode ? <Sun className="w-4 h-4 sm:w-5 sm:h-5" /> : <Moon className="w-4 h-4 sm:w-5 sm:h-5" />}
+              {settings.dark_mode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
             {/* Notifications */}
             <div className="relative" ref={notifRef}>
               <button
                 onClick={() => setShowNotifications(!showNotifications)}
-                className={`relative p-2 rounded-xl transition-colors ${
+                className={`relative w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
                   showNotifications
                     ? 'bg-blue-500/15 text-blue-600'
                     : 'v-text-muted hover:text-blue-500 v-row-hover'
                 }`}
                 aria-label="Notifications"
               >
-                <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
+                <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1 right-1 min-w-[17px] h-[17px] px-1 text-[10px] font-semibold bg-rose-500 text-white rounded-full flex items-center justify-center shadow-sm">
+                  <span className="absolute top-1 right-1 min-w-[16px] h-[16px] px-1 text-[10px] font-semibold bg-rose-500 text-white rounded-full flex items-center justify-center shadow-sm">
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 )}
@@ -735,18 +735,18 @@ function App() {
             {/* Settings */}
             <button
               onClick={() => setShowSettings(true)}
-              className="p-2 v-text-muted hover:text-blue-500 v-row-hover rounded-xl transition-colors"
+              className="w-9 h-9 v-text-muted hover:text-blue-500 v-row-hover rounded-xl flex items-center justify-center transition-colors"
               aria-label="Settings"
               title="Settings"
             >
-              <Settings className="w-4 h-4 sm:w-5 sm:h-5" />
+              <Settings className="w-4 h-4" />
             </button>
 
             {/* User Profile */}
             <div className="relative" ref={profileRef}>
               <button
                 onClick={() => setShowProfile(!showProfile)}
-                className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600/15 via-cyan-500/15 to-teal-500/20 flex items-center justify-center border v-border ml-0.5 hover:border-blue-400 transition-all"
+                className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600/15 via-cyan-500/15 to-teal-500/20 flex items-center justify-center border v-border hover:border-blue-400 transition-all"
                 aria-label="User Profile"
               >
                 <span className="text-blue-600 font-semibold text-xs">
@@ -885,82 +885,89 @@ function App() {
 
       {/* Main Workspace Frame */}
       <div className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 pt-3 pb-20 lg:pb-4 sm:pt-4 flex gap-5 lg:overflow-hidden lg:min-h-0">
-        {/* Desktop Command Sidebar */}
-        <aside className="hidden lg:flex w-60 flex-col justify-between shrink-0 gap-4">
-          <div className="space-y-4">
-            {/* Tenant Space Card */}
-            <div className="v-surface rounded-2xl p-3 space-y-2.5 relative z-20">
-              <div className="flex items-center justify-between px-0.5">
-                <span className="text-[10px] font-semibold uppercase tracking-wider v-text-muted flex items-center gap-1.5">
-                  <Building2 className="w-3 h-3 text-blue-500" /> Workspace
-                </span>
-                <button
-                  onClick={() => {
-                    setCreateCompanyError('');
-                    setShowNewCompanyModal(true);
-                  }}
-                  className="text-[11px] font-semibold text-blue-500 hover:underline flex items-center gap-0.5"
-                  title="Create new tenant workspace"
-                >
-                  <Plus className="w-3 h-3" /> New
-                </button>
-              </div>
-              <SelectMenu
-                value={selectedCompanyId}
-                onChange={(val) => setSelectedCompanyId(val)}
-                options={companies.map((c) => ({ value: c._id, label: c.name }))}
-                placeholder="Select Tenant Space"
-                ariaLabel="Select workspace"
-              />
-              {companiesError && (
-                <p className="text-[11px] text-rose-500 font-medium">{companiesError}</p>
-              )}
-            </div>
-
-            {/* Primary Nav */}
-            <nav className="space-y-1">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
+        {/* Unified Desktop Command Sidebar */}
+        <aside className="hidden lg:flex w-64 shrink-0">
+          <div className="v-surface rounded-2xl p-3.5 flex flex-col justify-between w-full h-full">
+            <div className="space-y-4">
+              {/* Tenant Space Switcher */}
+              <div className="pb-3.5 border-b v-border space-y-2.5 relative z-20">
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider v-text-muted flex items-center gap-1.5">
+                    <Building2 className="w-3 h-3 text-blue-500" /> Workspace
+                  </span>
                   <button
-                    key={item.id}
-                    onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-all text-xs sm:text-sm font-semibold border ${
-                      isActive
-                        ? 'v-surface text-blue-600 border-blue-500/25'
-                        : 'v-text-secondary v-row-hover border-transparent'
-                    }`}
+                    onClick={() => {
+                      setCreateCompanyError('');
+                      setShowNewCompanyModal(true);
+                    }}
+                    className="text-[11px] font-semibold text-blue-500 hover:underline flex items-center gap-0.5"
+                    title="Create new tenant workspace"
                   >
-                    <Icon className={`w-4 h-4 ${isActive ? item.accent : 'v-text-muted'}`} />
-                    <span>{item.label}</span>
+                    <Plus className="w-3 h-3" /> New
                   </button>
-                );
-              })}
-            </nav>
-          </div>
+                </div>
+                <SelectMenu
+                  value={selectedCompanyId}
+                  onChange={(val) => setSelectedCompanyId(val)}
+                  options={companies.map((c) => ({ value: c._id, label: c.name }))}
+                  placeholder="Select Tenant Space"
+                  ariaLabel="Select workspace"
+                />
+                {companiesError && (
+                  <p className="text-[11px] text-rose-500 font-medium">{companiesError}</p>
+                )}
+              </div>
 
-          {/* Telemetry Footer Card */}
-          <div className="v-surface rounded-2xl p-3.5 space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold v-text-primary">Telemetry Stream</span>
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  effectiveWsStatus === 'connected'
-                    ? 'bg-emerald-500 animate-pulse'
-                    : effectiveWsStatus === 'paused'
-                    ? 'bg-slate-400'
-                    : 'bg-amber-500 animate-pulse'
-                }`}
-              />
+              {/* Primary Navigation */}
+              <div className="space-y-1.5">
+                <span className="px-2 text-[10px] font-semibold uppercase tracking-wider v-text-muted block">
+                  Operations
+                </span>
+                <nav className="space-y-1">
+                  {navItems.map((item) => {
+                    const Icon = item.icon;
+                    const isActive = activeTab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        onClick={() => setActiveTab(item.id)}
+                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all text-xs sm:text-sm font-semibold border ${
+                          isActive
+                            ? 'bg-blue-500/12 text-blue-600 border-blue-500/25 shadow-xs'
+                            : 'v-text-secondary v-row-hover border-transparent'
+                        }`}
+                      >
+                        <Icon className={`w-4 h-4 ${isActive ? item.accent : 'v-text-muted'}`} />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+              </div>
             </div>
-            <p className="text-[11px] v-text-muted leading-relaxed">
-              {effectiveWsStatus === 'connected'
-                ? 'Live WebSocket active. LangGraph call updates appear automatically.'
-                : effectiveWsStatus === 'paused'
-                ? 'Auto-polling paused in Settings. Use Refresh controls to sync.'
-                : 'Connecting to backend WebSocket stream...'}
-            </p>
+
+            {/* Integrated Stream Telemetry Footer */}
+            <div className="pt-3.5 border-t v-border space-y-1.5 text-xs">
+              <div className="flex items-center justify-between px-0.5">
+                <span className="font-semibold v-text-primary text-[11px]">Telemetry Stream</span>
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    effectiveWsStatus === 'connected'
+                      ? 'bg-emerald-500 animate-pulse'
+                      : effectiveWsStatus === 'paused'
+                      ? 'bg-slate-400'
+                      : 'bg-amber-500 animate-pulse'
+                  }`}
+                />
+              </div>
+              <p className="text-[11px] v-text-muted leading-relaxed px-0.5">
+                {effectiveWsStatus === 'connected'
+                  ? 'WebSocket live. LangGraph updates stream automatically.'
+                  : effectiveWsStatus === 'paused'
+                  ? 'Auto-polling paused in Settings. Use Refresh to sync.'
+                  : 'Connecting to backend WebSocket stream...'}
+              </p>
+            </div>
           </div>
         </aside>
 

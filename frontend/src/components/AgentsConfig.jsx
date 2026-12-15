@@ -218,13 +218,13 @@ const AgentsConfig = ({
           </div>
 
           {/* Prompt Editor or Runtime Preview */}
-          <div className="relative">
+          <div className="relative space-y-3">
             {viewMode === 'edit' ? (
               <textarea
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
-                rows={8}
-                className="w-full rounded-2xl v-code-box p-4 text-xs sm:text-sm font-mono focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all resize-none leading-relaxed outline-none"
+                rows={5}
+                className="w-full rounded-2xl v-code-box p-4 text-xs sm:text-sm font-mono focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 transition-all resize-y leading-relaxed outline-none"
                 placeholder="Enter behavioral instructions for this tenant's AI voice agent..."
               />
             ) : (
@@ -239,38 +239,40 @@ const AgentsConfig = ({
               </div>
             )}
 
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium v-text-muted tabular-nums">
-              <span>
-                {charCount} chars · {lineCount} lines · ~{approxTokens} est. tokens
-              </span>
-              <span>Applies immediately to next outbound dial &amp; WebRTC calls</span>
-            </div>
-          </div>
+            {/* Single-row Metadata + Save Actions Bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-0.5">
+              <div className="text-[11px] font-medium v-text-muted tabular-nums">
+                <span>
+                  {charCount} chars · {lineCount} lines · ~{approxTokens} est. tokens
+                </span>
+                <span className="hidden md:inline"> · Syncs live to next call</span>
+              </div>
 
-          {/* Save & Reset Controls */}
-          <div className="flex flex-wrap items-center justify-end gap-2.5">
-            {hasUnsavedChanges && (
-              <button
-                type="button"
-                onClick={() => setInstructions(savedInstructions)}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold v-surface-muted v-row-hover v-text-secondary transition-all"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Revert Changes
-              </button>
-            )}
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-md shadow-indigo-500/20 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
-            >
-              {saving ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Save className="w-4 h-4" />
-              )}
-              <span>{saving ? 'Saving...' : 'Save Configuration'}</span>
-            </button>
+              <div className="flex items-center justify-end gap-2">
+                {hasUnsavedChanges && (
+                  <button
+                    type="button"
+                    onClick={() => setInstructions(savedInstructions)}
+                    className="flex items-center gap-1.5 px-3.5 h-9 rounded-xl text-xs font-semibold v-surface-muted v-row-hover v-text-secondary transition-all"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Revert
+                  </button>
+                )}
+                <button
+                  onClick={handleSave}
+                  disabled={saving}
+                  className="flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 h-9 rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-md shadow-indigo-500/20 active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {saving ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Save className="w-4 h-4" />
+                  )}
+                  <span>{saving ? 'Saving...' : 'Save Configuration'}</span>
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* Interactive LangGraph Pipeline Section */}
