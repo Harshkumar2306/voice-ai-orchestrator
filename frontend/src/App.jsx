@@ -442,7 +442,7 @@ function App() {
         <div className="flex items-center gap-2.5 mb-2">
           <Loader2 className="w-5 h-5 animate-spin text-blue-600" />
           <h2 className="font-display text-lg font-semibold v-text-primary tracking-tight">
-            Connecting to Vocalize AI
+            Connecting to Voice AI Orchestrator
           </h2>
         </div>
         {isColdStarting ? (
@@ -567,7 +567,7 @@ function App() {
               </div>
               <div className="hidden xs:block sm:block">
                 <h1 className="font-display text-sm sm:text-base font-semibold v-text-primary tracking-tight leading-none">
-                  Vocalize AI
+                  Voice AI
                 </h1>
                 <p className="text-[10px] uppercase font-medium v-text-muted tracking-[0.14em] leading-none mt-1">
                   Orchestrator
@@ -826,7 +826,7 @@ function App() {
                   <Mic className="w-4 h-4" />
                 </div>
                 <span className="font-display font-semibold v-text-primary text-sm">
-                  Vocalize AI
+                  Voice AI Orchestrator
                 </span>
               </div>
               <button

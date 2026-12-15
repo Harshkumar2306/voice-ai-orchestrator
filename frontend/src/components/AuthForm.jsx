@@ -90,10 +90,10 @@ const AuthForm = ({ onAuthSuccess }) => {
             </div>
             <div>
               <span className="font-display text-lg font-semibold tracking-tight block leading-none">
-                Vocalize AI
+                Voice AI
               </span>
               <span className="text-[11px] uppercase tracking-[0.2em] text-cyan-300/80 font-medium mt-1 block">
-                Voice Orchestrator
+                Orchestrator
               </span>
             </div>
           </div>
@@ -176,7 +176,7 @@ const AuthForm = ({ onAuthSuccess }) => {
             </div>
             <div>
               <span className="font-display text-base font-semibold v-text-primary block leading-none">
-                Vocalize AI
+                Voice AI
               </span>
               <span className="text-[10px] uppercase tracking-widest v-text-muted font-medium mt-1 block">
                 Orchestrator
