@@ -525,17 +525,17 @@ const CallLogs = ({
   };
 
   return (
-    <div className="space-y-3 sm:space-y-3.5 flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden lg:h-full animate-fade-in">
+    <div className="space-y-2.5 flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden lg:h-full animate-fade-in">
       {/* Header */}
-      <div className="v-surface rounded-2xl p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 relative z-20 shrink-0">
-        <div className="absolute top-0 left-0 w-1.5 h-full rounded-l-2xl bg-gradient-to-b from-orange-500 to-amber-400" />
+      <div className="v-surface rounded-xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 relative z-20 shrink-0">
+        <div className="absolute top-0 left-0 w-1 h-full rounded-l-xl bg-gradient-to-b from-orange-500 to-amber-400" />
 
-        <div className="pl-2.5 sm:pl-3">
-          <h2 className="font-display text-lg sm:text-xl font-semibold v-text-primary tracking-tight flex items-center gap-2">
-            <ScrollText className="w-5 h-5 text-orange-500" />
+        <div className="pl-2.5">
+          <h2 className="font-display text-base sm:text-lg font-semibold v-text-primary tracking-tight leading-tight flex items-center gap-2">
+            <ScrollText className="w-4 h-4 text-orange-500" />
             Forensic Call Transcripts
           </h2>
-          <p className="text-xs sm:text-sm v-text-muted mt-0.5 leading-relaxed">
+          <p className="text-xs v-text-muted mt-0.5">
             Inspect AI dialogue turns, audio recordings, confidence scores, and LangGraph evaluations.
           </p>
         </div>
@@ -553,10 +553,10 @@ const CallLogs = ({
 
           <button
             onClick={() => fetchCallLogs(selectedCompanyId)}
-            className="p-2 sm:p-2.5 v-surface-muted v-text-secondary hover:text-orange-500 rounded-xl transition-all active:scale-95 shrink-0 flex items-center justify-center"
+            className="p-2 v-surface-muted v-text-secondary hover:text-orange-500 rounded-lg transition-all active:scale-95 shrink-0 flex items-center justify-center"
             title="Refresh Call Logs"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-orange-500' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-orange-500' : ''}`} />
           </button>
         </div>
       </div>

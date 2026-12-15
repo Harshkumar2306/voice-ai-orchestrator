@@ -135,22 +135,22 @@ const AnimatedCounter = ({
   return (
     <button
       onClick={onClick}
-      className={`v-surface rounded-2xl p-3 sm:p-4 h-full flex items-center gap-3 group transition-all text-left w-full relative overflow-hidden ${
+      className={`v-surface rounded-xl px-3 py-2 sm:py-2.5 h-full flex items-center gap-2.5 group transition-all text-left w-full relative overflow-hidden ${
         isActive
           ? 'ring-2 ring-blue-500/45 border-blue-500/40'
           : 'hover:border-blue-400/40 hover:-translate-y-0.5'
       }`}
     >
       <div
-        className={`w-9 h-9 rounded-xl ${bgColor} flex items-center justify-center ${color} shrink-0 group-hover:scale-105 transition-transform`}
+        className={`w-8 h-8 rounded-lg ${bgColor} flex items-center justify-center ${color} shrink-0 group-hover:scale-105 transition-transform`}
       >
         <Icon className="w-4 h-4" />
       </div>
       <div className="min-w-0 flex-1">
-        <p className="font-display text-lg sm:text-xl font-semibold v-text-primary tracking-tight leading-tight tabular-nums">
+        <p className="font-display text-base sm:text-lg font-semibold v-text-primary tracking-tight leading-none tabular-nums">
           {displayValue}
         </p>
-        <p className="text-[11px] v-text-muted font-medium whitespace-nowrap mt-0.5">
+        <p className="text-[11px] v-text-muted font-medium whitespace-nowrap leading-tight mt-0.5">
           {label}
         </p>
       </div>
@@ -624,30 +624,30 @@ const Dashboard = ({
   ];
 
   // Radial ring math
-  const ringRadius = 22;
+  const ringRadius = 16;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset =
     ringCircumference - (Math.min(Math.max(conversionRate, 0), 100) / 100) * ringCircumference;
 
   return (
-    <div className="space-y-3 sm:space-y-3.5 flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden lg:h-full">
+    <div className="space-y-2.5 flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden lg:h-full">
       {/* Campaign Top Control Card */}
-      <div className="v-surface rounded-2xl p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 relative z-20 shrink-0">
-        <div className="absolute top-0 left-0 w-1.5 h-full rounded-l-2xl bg-gradient-to-b from-blue-600 via-cyan-500 to-teal-400" />
+      <div className="v-surface rounded-xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 relative z-20 shrink-0">
+        <div className="absolute top-0 left-0 w-1 h-full rounded-l-xl bg-gradient-to-b from-blue-600 via-cyan-500 to-teal-400" />
 
-        <div className="pl-2.5 sm:pl-3 min-w-0">
+        <div className="pl-2.5 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="font-display text-lg sm:text-xl font-semibold v-text-primary tracking-tight">
+            <h2 className="font-display text-base sm:text-lg font-semibold v-text-primary tracking-tight leading-tight">
               Campaign Command Center
             </h2>
             {callingCount > 0 && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/15 text-blue-600 border border-blue-500/25 animate-pulse">
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/15 text-blue-600 border border-blue-500/25 animate-pulse">
                 <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
                 {callingCount} Live
               </span>
             )}
           </div>
-          <p className="text-xs sm:text-sm v-text-muted mt-0.5 leading-relaxed">
+          <p className="text-xs v-text-muted mt-0.5">
             Automate outbound calls and qualify leads in real time.
           </p>
         </div>
@@ -665,7 +665,7 @@ const Dashboard = ({
           />
 
           {selectedCompany && (
-            <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl v-surface-muted text-xs font-medium v-text-secondary">
+            <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg v-surface-muted text-xs font-medium v-text-secondary">
               <Building2 className="w-3.5 h-3.5 text-blue-500" />
               <span>{selectedCompany.name}</span>
             </div>
@@ -676,11 +676,11 @@ const Dashboard = ({
               fetchCustomers(selectedCompanyId);
               fetchAnalytics(selectedCompanyId);
             }}
-            className="p-2 sm:p-2.5 v-surface-muted v-text-secondary hover:text-blue-500 rounded-xl transition-all active:scale-95 shrink-0 flex items-center justify-center"
+            className="p-2 v-surface-muted v-text-secondary hover:text-blue-500 rounded-lg transition-all active:scale-95 shrink-0 flex items-center justify-center"
             title="Refresh Leads & Analytics"
             aria-label="Refresh Data"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-500' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-blue-500' : ''}`} />
           </button>
         </div>
       </div>
@@ -829,25 +829,25 @@ const Dashboard = ({
           </div>
 
           {/* Conversion Telemetry Card */}
-          <div className="col-span-2 lg:col-span-4 h-full v-surface rounded-2xl px-4 py-3 sm:py-3.5 flex items-center gap-3.5">
-            <div className="relative w-14 h-14 shrink-0 flex items-center justify-center">
-              <svg className="w-14 h-14 -rotate-90" viewBox="0 0 56 56">
+          <div className="col-span-2 lg:col-span-4 h-full v-surface rounded-xl px-3.5 py-2 sm:py-2.5 flex items-center gap-3">
+            <div className="relative w-10 h-10 shrink-0 flex items-center justify-center">
+              <svg className="w-10 h-10 -rotate-90" viewBox="0 0 40 40">
                 <circle
-                  cx="28"
-                  cy="28"
+                  cx="20"
+                  cy="20"
                   r={ringRadius}
                   fill="none"
                   stroke="currentColor"
-                  strokeWidth="5"
+                  strokeWidth="4"
                   className="text-slate-500/15"
                 />
                 <circle
-                  cx="28"
-                  cy="28"
+                  cx="20"
+                  cy="20"
                   r={ringRadius}
                   fill="none"
                   stroke="url(#convGrad)"
-                  strokeWidth="5"
+                  strokeWidth="4"
                   strokeLinecap="round"
                   strokeDasharray={ringCircumference}
                   strokeDashoffset={ringOffset}
@@ -860,24 +860,24 @@ const Dashboard = ({
                   </linearGradient>
                 </defs>
               </svg>
-              <span className="absolute text-xs font-semibold v-text-primary tabular-nums">
+              <span className="absolute text-[10px] font-semibold v-text-primary tabular-nums">
                 {Math.round(conversionRate)}%
               </span>
             </div>
 
-            <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold v-text-primary">
+                <span className="text-xs font-semibold v-text-primary leading-tight">
                   Conversion Funnel
                 </span>
                 {avgConfidence > 0 && (
-                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/12 text-indigo-500 tabular-nums">
+                  <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/12 text-indigo-500 tabular-nums">
                     Avg {avgConfidence}% conf
                   </span>
                 )}
               </div>
               {/* Segmented distribution bar */}
-              <div className="w-full h-2 rounded-full bg-slate-500/15 overflow-hidden flex">
+              <div className="w-full h-1.5 rounded-full bg-slate-500/15 overflow-hidden flex">
                 {totalCount > 0 && (
                   <>
                     <div

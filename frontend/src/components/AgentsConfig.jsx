@@ -100,15 +100,15 @@ const AgentsConfig = ({
   const approxTokens = Math.max(Math.ceil(charCount / 4), 0);
 
   return (
-    <div className="space-y-3 sm:space-y-3.5 flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden lg:h-full animate-fade-in">
+    <div className="space-y-2.5 flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden lg:h-full animate-fade-in">
       {/* Header */}
-      <div className="v-surface rounded-2xl p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 relative z-20 shrink-0">
-        <div className="absolute top-0 left-0 w-1.5 h-full rounded-l-2xl bg-gradient-to-b from-indigo-500 to-purple-500" />
+      <div className="v-surface rounded-xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 relative z-20 shrink-0">
+        <div className="absolute top-0 left-0 w-1 h-full rounded-l-xl bg-gradient-to-b from-indigo-500 to-purple-500" />
 
-        <div className="pl-2.5 sm:pl-3">
+        <div className="pl-2.5">
           <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="font-display text-lg sm:text-xl font-semibold v-text-primary tracking-tight flex items-center gap-2">
-              <Bot className="w-5 h-5 text-indigo-500" />
+            <h2 className="font-display text-base sm:text-lg font-semibold v-text-primary tracking-tight leading-tight flex items-center gap-2">
+              <Bot className="w-4 h-4 text-indigo-500" />
               Voice Agent Studio
             </h2>
             {hasUnsavedChanges && (
@@ -117,7 +117,7 @@ const AgentsConfig = ({
               </span>
             )}
           </div>
-          <p className="text-xs sm:text-sm v-text-muted mt-0.5 leading-relaxed">
+          <p className="text-xs v-text-muted mt-0.5">
             Author dynamic tenant system prompts and inspect the 5-node LangGraph evaluation architecture.
           </p>
         </div>
@@ -134,7 +134,7 @@ const AgentsConfig = ({
           />
 
           {selectedCompany && (
-            <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-xl v-surface-muted text-xs font-medium v-text-secondary">
+            <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg v-surface-muted text-xs font-medium v-text-secondary">
               <Building2 className="w-3.5 h-3.5 text-indigo-500" />
               <span>{selectedCompany.name}</span>
             </div>
