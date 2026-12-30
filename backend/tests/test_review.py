@@ -241,3 +241,11 @@ def test_browser_capabilities_on_login_and_refresh(lab):
     login = c.post("/api/auth/login", json={"email": "Alice@example.org", "password": "local example only"})
     for data in [login.json()["user"], c.get("/api/auth/me", headers=owner).json()]:
         assert data["capabilities"] == {"authenticated_socket": True, "selected_campaigns": True}
+
+
+def test_invalid_ids_fail_safely(lab):
+    _, db, *_ = lab
+    assert asyncio.run(main.create_notification("", "T", "M")) is None
+    assert asyncio.run(main.create_notification("not-an-object-id", "T", "M")) is None
+    assert asyncio.run(main.run_agentic_evaluation("not-an-id", "User: hi", "", None, "")) is None
+    assert asyncio.run(db.notifications.count_documents({})) == 0

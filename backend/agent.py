@@ -1335,6 +1335,8 @@ async def state_update_node(state: AgentState) -> AgentState:
 
     # Re-analysis changes the call record only. A stale attempt or a human
     # decision must never be replaced by a late evaluation.
+    if not isinstance(target_log_id, str) or not ObjectId.is_valid(target_log_id):
+        raise RuntimeError("Call record unavailable")
     log = await db.call_logs.update_one(
         {"_id": ObjectId(target_log_id), "customer_id": customer_id},
         {"$set": {"outcome": status_val, "reasoning": state.get("reasoning", ""), **payload_fields}},
@@ -1342,7 +1344,11 @@ async def state_update_node(state: AgentState) -> AgentState:
     if not log.matched_count:
         raise RuntimeError("Call record unavailable")
     updated = False
-    if state.get("current_call_id"):
+    if (
+        state.get("current_call_id")
+        and isinstance(customer_id, str)
+        and ObjectId.is_valid(customer_id)
+    ):
         result = await db.customers.update_one(
             {"_id": ObjectId(customer_id), "company_id": state["company_id"],
              "last_vapi_call_id": state["current_call_id"], "status": LeadStatus.CALL_INITIATED.value},

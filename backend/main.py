@@ -52,6 +52,8 @@ class ConnectionManager:
 manager = ConnectionManager()
 
 async def create_notification(company_id: str, title: str, message: str, notif_type: str = "info"):
+    if not company_id or not ObjectId.is_valid(company_id):
+        return
     company = await db.companies.find_one({"_id": ObjectId(company_id)})
     if company and company.get("owner_id"):
         await db.notifications.insert_one({
@@ -408,7 +410,12 @@ async def trigger_single_call(customer: dict, company: dict):
         except DuplicateKeyError:
             return
         try:
-            operator = await db.users.find_one({"_id": ObjectId(company["owner_id"]), "provider_access": True})
+            owner_id = company.get("owner_id", "")
+            operator = (
+                await db.users.find_one({"_id": ObjectId(owner_id), "provider_access": True})
+                if isinstance(owner_id, str) and ObjectId.is_valid(owner_id)
+                else None
+            )
             current = await db.customers.find_one(pending)
             if not current:
                 return
@@ -611,7 +618,11 @@ async def run_agentic_evaluation(
     }
 
     try:
-        log = await db.call_logs.find_one({"_id": ObjectId(target_log_id), "customer_id": customer_id})
+        log = (
+            await db.call_logs.find_one({"_id": ObjectId(target_log_id), "customer_id": customer_id})
+            if isinstance(target_log_id, str) and ObjectId.is_valid(target_log_id)
+            else None
+        )
         if log and log.get("attempt_id"):
             snapshot = await db.attempts.find_one({"_id": log["attempt_id"], "customer_id": customer_id})
             if snapshot:
@@ -663,11 +674,12 @@ async def run_agentic_evaluation(
 
     except Exception as e:
         print(f"Agent evaluation failed: {e}")
-        if current_call_id:
+        if current_call_id and isinstance(customer_id, str) and ObjectId.is_valid(customer_id):
             await db.customers.update_one(
                 {"_id": ObjectId(customer_id), "last_vapi_call_id": current_call_id, "status": "CALL_INITIATED"},
                 {"$set": {"status": "NEEDS_REVIEW"}},
             )
+        if isinstance(target_log_id, str) and ObjectId.is_valid(target_log_id):
             await db.call_logs.update_one(
                 {"_id": ObjectId(target_log_id), "outcome": "PENDING_EVALUATION"},
                 {"$set": {"outcome": "NEEDS_REVIEW", "reasoning": "Evaluation failed"}},

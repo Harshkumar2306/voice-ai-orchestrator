@@ -1548,11 +1548,23 @@ const Dashboard = ({
                       </blockquote>
                     )}
                     {selectedLead.ai_reasoning && (
-                      <p className="text-xs v-text-secondary">{selectedLead.ai_reasoning}</p>
+                      <div className="v-surface-elevated p-3 rounded-xl space-y-1">
+                        <p className="text-[10px] uppercase tracking-wider font-semibold text-indigo-500">
+                          AI Evaluation
+                        </p>
+                        <p className="text-xs v-text-secondary leading-relaxed">
+                          {selectedLead.ai_reasoning}
+                        </p>
+                      </div>
                     )}
                     {selectedLead.review_notes && (
-                      <div className="v-surface-elevated p-3 rounded-xl text-xs v-text-secondary leading-relaxed">
-                        {selectedLead.review_notes}
+                      <div className="v-surface-elevated p-3 rounded-xl space-y-1">
+                        <p className="text-[10px] uppercase tracking-wider font-semibold v-text-muted">
+                          Operator Note
+                        </p>
+                        <p className="text-xs v-text-secondary leading-relaxed">
+                          {selectedLead.review_notes}
+                        </p>
                       </div>
                     )}
 
