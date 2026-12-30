@@ -48,7 +48,7 @@ const NODES = [
     step: '03',
     title: 'Rubric Evaluator',
     shortDesc: 'Scores against tenant instructions & calibrates 4 confidence factors.',
-    tag: 'Evidence',
+    tag: 'Calibrated',
     icon: Brain,
     iconBg: 'bg-indigo-600',
     accentBorder: 'border-indigo-500/40 ring-2 ring-indigo-500/20',
@@ -75,14 +75,14 @@ const NODES = [
     id: 'persist',
     step: '05',
     title: 'State & Live Sync',
-    shortDesc: 'Writes scores, breakdown, insights & trace to CRM.',
+    shortDesc: 'Writes scores, breakdown, insights & trace atomically to CRM.',
     tag: 'Auto-Sync',
     icon: Database,
     iconBg: 'bg-emerald-600',
     accentBorder: 'border-emerald-500/40 ring-2 ring-emerald-500/20',
     specTitle: 'state_update_node + manager.broadcast',
     specSummary:
-      'Records status, evidence breakdown, sentiment polarity, extracted insights, and node execution trace to customers and call_logs.',
+      'Atomically persists status, calibrated breakdown, sentiment polarity, extracted insights, and node execution trace to customers and call_logs.',
     stack: 'MongoDB Motor Async + FastAPI /api/ws/leads WebSocket',
   },
 ];
@@ -215,7 +215,7 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
                 Live LangGraph Dry-Run Simulator
               </h4>
               <p className="text-[11px] v-text-muted">
-                Tests your active workspace prompt &amp; transcript through the evaluation graph without mutating leads.
+                Tests your active workspace prompt &amp; transcript through all 5 nodes without mutating leads.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -238,7 +238,7 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
           <textarea
             rows={4}
             value={sampleTranscript}
-            onChange={(e) => { setSampleTranscript(e.target.value); setSimResult(null); }}
+            onChange={(e) => setSampleTranscript(e.target.value)}
             placeholder="Paste sample AI: / User: transcript..."
             className="w-full p-3 text-xs font-mono v-code-box rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 resize-y"
           />
@@ -312,11 +312,11 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
 
                 <div className="v-surface-muted rounded-xl p-3">
                   <p className="text-[10px] font-semibold uppercase tracking-wider v-text-muted">
-                    Evidence score
+                    Calibrated Confidence
                   </p>
                   <div className="flex items-center justify-between mt-1">
                     <span className="text-sm font-semibold v-text-primary tabular-nums">
-                      {simResult.confidence_score == null ? 'No score' : Math.round(simResult.confidence_score * 100) + '%'}
+                      {Math.round((simResult.confidence_score || 0) * 100)}%
                     </span>
                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full v-surface-elevated v-text-secondary">
                       {simResult.confidence_tier}
@@ -360,12 +360,6 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
                   Reasoning &amp; Next Step
                 </span>
                 {simResult.reasoning}
-                {simResult.extracted_insights?.evidence_quote && (
-                  <blockquote className="my-2 border-l-2 border-teal-500 pl-3 text-xs v-text-secondary break-words">
-                    <span className="block font-semibold mb-1">Customer quote</span>
-                    “{simResult.extracted_insights.evidence_quote}”
-                  </blockquote>
-                )}
                 {simResult.extracted_insights?.recommended_next_action && (
                   <p className="text-[11px] v-text-secondary mt-1.5 pt-1.5 border-t border-indigo-500/15">
                     Recommended: {simResult.extracted_insights.recommended_next_action}

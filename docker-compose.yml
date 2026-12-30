@@ -4,6 +4,8 @@ services:
   mongodb:
     image: mongo:latest
     container_name: mongodb
+    ports:
+      - "27017:27017"
     volumes:
       - mongodb_data:/data/db
     restart: unless-stopped
@@ -16,12 +18,6 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - PORT=8000
-      - JWT_SECRET=${JWT_SECRET:?Provide a private JWT secret}
-      - VAPI_CREDENTIAL_ID=${VAPI_CREDENTIAL_ID:-}
-      - VAPI_WEBHOOK_TOKEN=${VAPI_WEBHOOK_TOKEN:-}
-      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
-      - GROQ_API_KEY=${GROQ_API_KEY:-}
       - MONGODB_URI=mongodb://mongodb:27017
       - VAPI_API_KEY=${VAPI_API_KEY}
       - VAPI_PHONE_NUMBER_ID=${VAPI_PHONE_NUMBER_ID}

@@ -8,9 +8,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-SECRET_KEY = os.getenv("JWT_SECRET", "")
-if len(SECRET_KEY.encode()) < 32:
-    raise RuntimeError("Set a private random JWT_SECRET of at least 32 bytes")
+SECRET_KEY = os.getenv("JWT_SECRET", "super-secret-key-change-me")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 7 days
 
@@ -18,8 +16,6 @@ security = HTTPBearer()
 
 
 def get_password_hash(password: str) -> str:
-    if len(password) < 12:
-        raise HTTPException(400, "Use at least 12 characters")
     pwd_bytes = password.encode("utf-8")
     if len(pwd_bytes) > 72:
         raise HTTPException(
@@ -45,7 +41,6 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 def create_access_token(data: dict) -> str:
     to_encode = data.copy()
     expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    to_encode.setdefault("version", 0)
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
@@ -53,7 +48,7 @@ def create_access_token(data: dict) -> str:
 def decode_access_token(credentials: HTTPAuthorizationCredentials = Security(security)) -> dict:
     try:
         token = credentials.credentials
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM], options={"require": ["id", "sub", "version", "exp"]})
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         return payload
     except jwt.ExpiredSignatureError:
         raise HTTPException(

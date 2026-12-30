@@ -4,6 +4,3 @@ __pycache__/
 .env
 node_modules/
 dist/
-
-.venv/
-.pytest_cache/

@@ -139,7 +139,7 @@ const CallLogs = ({
         );
       }
     } catch (err) {
-      setError(err.response?.data?.detail || 'Re-analysis failed. Try again.');
+      console.error('Re-evaluation failed:', err);
     } finally {
       setReEvaluatingId(null);
     }
@@ -242,8 +242,8 @@ const CallLogs = ({
           </div>
         )}
 
-        {/* Sentiment Polarity & Evidence score Diagnostics */}
-        {(log.sentiment || log.confidence_score != null) && (
+        {/* Sentiment Polarity & Calibrated Confidence Diagnostics */}
+        {(log.sentiment || log.confidence_score !== undefined) && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {log.sentiment && (
               <div className="v-surface-muted rounded-xl p-3.5 space-y-2">
@@ -305,11 +305,11 @@ const CallLogs = ({
               </div>
             )}
 
-            {log.confidence_score != null && (
+            {log.confidence_score !== undefined && (
               <div className="v-surface-muted rounded-xl p-3.5 space-y-2">
                 <div className="flex justify-between items-center">
                   <p className="text-[10px] v-text-muted uppercase tracking-wider font-semibold">
-                    Evidence score
+                    Calibrated Confidence
                   </p>
                   <div className="flex items-center gap-1.5">
                     {log.confidence_tier && (
@@ -365,12 +365,6 @@ const CallLogs = ({
           </div>
         )}
 
-        {log.extracted_insights?.evidence_quote && (
-          <blockquote className="my-2 border-l-2 border-teal-500 pl-3 text-xs v-text-secondary break-words">
-            <span className="block font-semibold mb-1">Customer quote</span>
-            “{log.extracted_insights.evidence_quote}”
-          </blockquote>
-        )}
         {/* Extracted CRM Signals & Action */}
         {log.extracted_insights &&
           (log.extracted_insights.buying_signals?.length > 0 ||
@@ -644,7 +638,7 @@ const CallLogs = ({
               No Call Logs Yet
             </h3>
             <p className="text-xs sm:text-sm v-text-muted max-w-sm mx-auto leading-relaxed">
-              When an outbound phone call completes, full transcripts and LangGraph reasoning appear here automatically.
+              When you launch an outbound campaign or complete a browser WebRTC call, full transcripts and LangGraph reasoning appear here automatically.
             </p>
           </div>
         ) : filteredLogs.length === 0 ? (
@@ -708,9 +702,9 @@ const CallLogs = ({
                           >
                             {log.outcome || 'PENDING'}
                           </span>
-                          {log.confidence_score != null && (
+                          {log.confidence_score !== undefined && (
                             <span className="text-[10px] font-medium v-text-muted tabular-nums">
-                              {(log.confidence_score * 100).toFixed(0)}% score
+                              {(log.confidence_score * 100).toFixed(0)}% conf
                             </span>
                           )}
                         </div>

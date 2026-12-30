@@ -1,16 +1,17 @@
-"""Optional manual smoke check. Importing the module never queries a database."""
 import asyncio
+from motor.motor_asyncio import AsyncIOMotorClient
+import os
+from dotenv import load_dotenv
 
+load_dotenv()
+client = AsyncIOMotorClient(os.getenv("MONGODB_URI"))
+db = client.voice_ai_db
 
-async def check_pending():
-    from database import db, client
+async def test():
+    customer = await db.customers.find_one({"status": "PENDING"})
+    if customer:
+        print("CUSTOMER_ID:", str(customer["_id"]))
+    else:
+        print("NO PENDING CUSTOMERS")
 
-    try:
-        customer = await db.customers.find_one({"status": "PENDING"}, {"_id": 1})
-        print("Pending contact found" if customer else "No pending contacts")
-    finally:
-        client.close()
-
-
-if __name__ == "__main__":
-    asyncio.run(check_pending())
+asyncio.run(test())
