@@ -264,7 +264,11 @@ function App() {
 
       ws.onopen = () => {
         attempt = 0;
-        setWsStatus('connected');
+        if (user.capabilities?.authenticated_socket) {
+          ws.send(localStorage.getItem('token') || '');
+        } else {
+          setWsStatus('connected');
+        }
         clearInterval(heartbeatInterval);
         heartbeatInterval = setInterval(() => {
           if (ws && ws.readyState === WebSocket.OPEN) {
@@ -274,6 +278,10 @@ function App() {
       };
 
       ws.onmessage = (event) => {
+        if (event.data === 'ready') {
+          setWsStatus('connected');
+          return;
+        }
         if (event.data === 'pong') return;
         try {
           const data = JSON.parse(event.data);
@@ -288,9 +296,13 @@ function App() {
         }
       };
 
-      ws.onclose = () => {
+      ws.onclose = (event) => {
         clearInterval(heartbeatInterval);
         if (isDisposed) return;
+        if (event.code === 1008) {
+          runCheckAuth();
+          return;
+        }
         setWsStatus('connecting');
         const httpHealthUrl = apiUrl.replace(/\/+$/, '') + '/health';
         fetch(httpHealthUrl).catch(() => {});
@@ -314,12 +326,13 @@ function App() {
         ws.close();
       }
     };
-  }, [user, settings.auto_polling, fetchNotifications]);
+  }, [user, settings.auto_polling, fetchNotifications, runCheckAuth]);
 
   const handleLogout = () => {
     localStorage.removeItem('token');
     setUser(null);
     setAuthConnectionError(false);
+    localStorage.removeItem('vocalize_company_id');
     setCompanies([]);
     setSelectedCompanyId('');
     setNotifications([]);
@@ -332,6 +345,8 @@ function App() {
     setShowProfileModal(false);
     setShowBillingModal(false);
     setShowNewCompanyModal(false);
+    setNewCompanyName('');
+    setNewCompanyInstructions('');
     setShowMobileMenu(false);
     setIsChangingPassword(false);
     setOldPassword('');
@@ -422,8 +437,8 @@ function App() {
       setPasswordError('New passwords do not match');
       return;
     }
-    if (newPassword.length < 6) {
-      setPasswordError('Password must be at least 6 characters');
+    if (newPassword.length < 12) {
+      setPasswordError('Password must be at least 12 characters');
       return;
     }
 
@@ -433,14 +448,8 @@ function App() {
         current_password: oldPassword,
         new_password: newPassword,
       });
-      setPasswordSuccess('Password updated successfully');
-      setOldPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setTimeout(() => {
-        setIsChangingPassword(false);
-        setPasswordSuccess('');
-      }, 2000);
+      handleLogout();
+      window.alert('Password updated. Sign in again with your new password.');
     } catch (err) {
       setPasswordError(err.response?.data?.detail || 'Failed to update password');
     } finally {
@@ -975,6 +984,8 @@ function App() {
         <main className="flex-1 min-w-0 flex flex-col lg:overflow-hidden lg:h-full lg:min-h-0">
           {activeTab === 'campaigns' && (
             <Dashboard
+              selectedCampaigns={user.capabilities?.selected_campaigns === true}
+              key={selectedCompanyId}
               companies={companies}
               selectedCompanyId={selectedCompanyId}
               onSelectCompany={setSelectedCompanyId}
@@ -1049,11 +1060,6 @@ function App() {
             <div className="space-y-3">
               {[
                 {
-                  key: 'email_alerts',
-                  title: 'Email Alerts',
-                  desc: 'Receive alerts for leads flagged for human review',
-                },
-                {
                   key: 'auto_polling',
                   title: 'Real-Time Sync',
                   desc: 'Keep WebSocket live stream & notification polling active',
@@ -1073,6 +1079,9 @@ function App() {
                     <p className="text-xs v-text-muted mt-0.5">{item.desc}</p>
                   </div>
                   <button
+                    role="switch"
+                    aria-checked={settings[item.key]}
+                    aria-label={item.title}
                     onClick={() => handleToggleSetting(item.key)}
                     className={`w-11 h-6 rounded-full relative cursor-pointer transition-colors shrink-0 ${
                       settings[item.key] ? 'bg-blue-600' : 'bg-slate-400/50'
@@ -1256,7 +1265,7 @@ function App() {
                   />
                   <input
                     type="password"
-                    placeholder="New Password (min 6 characters)"
+                    placeholder="New Password (min 12 characters)"
                     required
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
@@ -1340,7 +1349,7 @@ function App() {
               </div>
               <div className="flex justify-between items-center pt-2">
                 <span className="v-text-muted">Real-Time Sync</span>
-                <span className="font-semibold v-text-primary">WebSocket Live</span>
+                <span className="font-semibold v-text-primary">{effectiveWsStatus}</span>
               </div>
             </div>
           </div>

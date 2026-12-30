@@ -1,3 +1,4 @@
+import CampaignReview, { PermissionPanel } from './CampaignReview';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -37,6 +38,7 @@ import {
 import {
   getCustomers,
   triggerCampaign,
+  triggerWorkspaceCampaign,
   callSingleCustomer,
   getAnalytics,
   exportLeadsCsv,
@@ -45,10 +47,9 @@ import {
   updateCustomerStatus,
   deleteCustomer,
 } from '../api';
-import VapiPkg from '@vapi-ai/web';
 import SelectMenu from './SelectMenu';
 
-const Vapi = VapiPkg.default || VapiPkg;
+
 
 const StatusBadge = ({ status }) => {
   const statusConfig = {
@@ -150,7 +151,7 @@ const AnimatedCounter = ({
         <p className="font-display text-base sm:text-lg font-semibold v-text-primary tracking-tight leading-none tabular-nums">
           {displayValue}
         </p>
-        <p className="text-[11px] v-text-muted font-medium whitespace-nowrap leading-tight mt-0.5">
+        <p className="text-[11px] v-text-muted font-medium leading-tight mt-0.5">
           {label}
         </p>
       </div>
@@ -177,7 +178,8 @@ const parseBulkLines = (rawText) => {
     ) {
       continue;
     }
-    const [name, phone_number, email] = parts;
+    const [name, rawPhone, email] = parts;
+    const phone_number = rawPhone.replace(/^'(?=\+)/, '');
     if (name && phone_number) {
       parsed.push({ name, phone_number, email: email || '' });
     }
@@ -193,6 +195,7 @@ const formatDuration = (seconds) => {
 
 const Dashboard = ({
   companies = [],
+  selectedCampaigns = false,
   selectedCompanyId = '',
   onSelectCompany,
   globalSearch = '',
@@ -202,6 +205,8 @@ const Dashboard = ({
   const [customers, setCustomers] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [audience, setAudience] = useState(null);
+  const [leadError, setLeadError] = useState('');
   const [triggering, setTriggering] = useState(false);
   const [error, setError] = useState('');
   const [campaignNotice, setCampaignNotice] = useState('');
@@ -296,11 +301,8 @@ const Dashboard = ({
 
   // Vapi Web SDK listeners
   useEffect(() => {
-    if (!vapiRef.current && import.meta.env.VITE_VAPI_PUBLIC_KEY) {
-      vapiRef.current = new Vapi(import.meta.env.VITE_VAPI_PUBLIC_KEY);
-    }
-    const instance = vapiRef.current;
-    if (!instance) return undefined;
+    if (!import.meta.env.VITE_VAPI_PUBLIC_KEY) return undefined;
+    let disposed = false;
 
     const onCallStart = () => {
       setCallSeconds(0);
@@ -328,11 +330,23 @@ const Dashboard = ({
       setError('Web call failed: ' + (e?.message || 'Connection error'));
     };
 
-    instance.on('call-start', onCallStart);
-    instance.on('call-end', onCallEnd);
-    instance.on('error', onError);
+    import('@vapi-ai/web').then(({ default: module }) => {
+      if (disposed) return;
+      const Vapi = module.default || module;
+      const instance = new Vapi(import.meta.env.VITE_VAPI_PUBLIC_KEY);
+      vapiRef.current = instance;
+      instance.on('call-start', onCallStart);
+      instance.on('call-end', onCallEnd);
+      instance.on('error', onError);
+    }).catch(() => {
+      if (!disposed) setError('Browser audio could not load. Refresh to retry.');
+    });
 
     return () => {
+      disposed = true;
+      const instance = vapiRef.current;
+      vapiRef.current = null;
+      if (!instance) return;
       instance.off('call-start', onCallStart);
       instance.off('call-end', onCallEnd);
       instance.off('error', onError);
@@ -352,9 +366,11 @@ const Dashboard = ({
       return;
     }
     if (!vapiRef.current) {
-      vapiRef.current = new Vapi(import.meta.env.VITE_VAPI_PUBLIC_KEY);
+      setError('Browser audio is still loading. Try again shortly.');
+      return;
     }
 
+    if (webCallState !== 'inactive') return;
     setCallSeconds(0);
     setWebCallState('connecting');
     setActiveWebCustomer(customer);
@@ -363,7 +379,7 @@ const Dashboard = ({
     const company = companies.find((c) => c._id === selectedCompanyId);
     const systemPrompt = `You are an AI assistant calling on behalf of ${
       company?.name || 'our company'
-    }.\nYou are speaking with ${customer.name}.\n${
+    }.\nYou are speaking with a test operator.\n${
       company?.instructions || ''
     }\nYour goal is to qualify the lead and collect information. Keep the conversation concise and natural.`;
 
@@ -377,17 +393,8 @@ const Dashboard = ({
         provider: '11labs',
         voiceId: 'bIHbv24MWmeRgasZH58o',
       },
-      serverUrl:
-        (import.meta.env.VITE_API_URL || 'http://localhost:8000/api').replace(/\/+$/, '') +
-        '/webhooks/vapi',
-      serverMessages: ['end-of-call-report', 'status-update', 'hang', 'transcript'],
-      firstMessage: `Hello ${customer.name}, this is calling from ${
-        company?.name || 'our team'
-      }. How are you today?`,
-      metadata: {
-        customer_id: customer._id,
-        company_id: selectedCompanyId,
-      },
+      // Browser rehearsals never submit production lead IDs or webhook credentials.
+      firstMessage: `Hello, I’m an AI assistant calling from ${company?.name || 'our team'}. How are you today?`,
     };
 
     try {
@@ -415,17 +422,22 @@ const Dashboard = ({
     setIsMuted(nextMuted);
   };
 
-  const handleTriggerCampaign = async () => {
-    if (!selectedCompanyId) return;
+  const handleTriggerCampaign = async (contactIds) => {
+    setAudience(null);
+    if (!selectedCompanyId || triggering) return;
+    if (selectedCampaigns && !contactIds?.length) return;
+    if (!selectedCampaigns && (contactIds || activeSearch || !['ALL', 'PENDING'].includes(statusFilter))) return;
     setTriggering(true);
     setError('');
     setCampaignNotice('');
     try {
-      const res = await triggerCampaign(selectedCompanyId);
+      const res = selectedCampaigns
+        ? await triggerCampaign(selectedCompanyId, contactIds)
+        : await triggerWorkspaceCampaign(selectedCompanyId);
       const count = res?.triggered_count;
       setCampaignNotice(
         count
-          ? `Outbound AI dialing launched for ${count} pending ${count === 1 ? 'lead' : 'leads'}.`
+          ? `Outbound calls queued for ${count} pending ${count === 1 ? 'lead' : 'leads'}.`
           : res?.message || 'Campaign request dispatched.'
       );
       setTimeout(() => setCampaignNotice(''), 5000);
@@ -511,12 +523,14 @@ const Dashboard = ({
     setSelectedLead(customer);
     setResolutionNote(customer.review_notes || '');
     setStatusFeedback('');
+    setLeadError('');
   };
 
   const handleStatusChange = async (newStatus) => {
     if (!selectedLead) return;
     setUpdatingStatus(true);
     setStatusFeedback('');
+    setLeadError('');
     try {
       await updateCustomerStatus(
         selectedLead._id,
@@ -532,17 +546,18 @@ const Dashboard = ({
       await fetchAnalytics(selectedCompanyId);
       setStatusFeedback(`Updated status to ${newStatus}`);
       setTimeout(() => setStatusFeedback(''), 2500);
-    } catch {
-      setError('Failed to update lead status');
+    } catch (err) {
+      setLeadError(err.response?.data?.detail || 'Failed to update lead status');
     } finally {
       setUpdatingStatus(false);
     }
   };
 
   const handleDialSingleLead = async (lead) => {
-    if (!lead?._id) return;
+    if (!lead?._id || !window.confirm(`Place a real phone call to ${lead.phone_number}? Confirm permission and local calling hours first.`)) return;
     setUpdatingStatus(true);
     setStatusFeedback('');
+    setLeadError('');
     try {
       await callSingleCustomer(lead._id);
       setSelectedLead((prev) =>
@@ -553,7 +568,7 @@ const Dashboard = ({
       await fetchCustomers(selectedCompanyId);
       await fetchAnalytics(selectedCompanyId);
     } catch (err) {
-      setError(err.response?.data?.detail || 'Failed to trigger outbound call for lead');
+      setLeadError(err.response?.data?.detail || 'Failed to trigger outbound call for lead');
     } finally {
       setUpdatingStatus(false);
     }
@@ -597,6 +612,9 @@ const Dashboard = ({
     })
     .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
 
+  const pendingResults = filteredCustomers.filter(c => c.status === 'PENDING');
+  const canReview = !triggering && pendingResults.length > 0;
+  const workspaceFiltered = !selectedCampaigns && (activeSearch || !['ALL', 'PENDING'].includes(statusFilter));
   const pendingCount = customers.filter((c) => c.status === 'PENDING').length;
   const callingCount = customers.filter((c) => c.status === 'CALL_INITIATED').length;
   const qualifiedCount = customers.filter((c) => c.status === 'QUALIFIED').length;
@@ -685,6 +703,14 @@ const Dashboard = ({
         </div>
       </div>
 
+      {!selectedCompanyId && (
+        <section className="v-surface rounded-2xl p-8 text-center space-y-2">
+          <Building2 className="mx-auto text-blue-600" />
+          <h3 className="font-semibold text-lg">Create your first workspace</h3>
+          <p className="text-sm v-text-secondary">Choose New in the workspace menu, then add your agent instructions and contacts.</p>
+        </section>
+      )}
+
       {/* Live WebRTC Audio Call HUD */}
       {(webCallState === 'connecting' || webCallState === 'active') && activeWebCustomer && (
         <div className="rounded-2xl bg-gradient-to-r from-slate-950 via-blue-950 to-slate-900 text-white p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 border border-cyan-500/30 shadow-lg shadow-blue-950/25 shrink-0 animate-fade-in">
@@ -714,7 +740,7 @@ const Dashboard = ({
                 </span>
               </div>
               <p className="text-[11px] text-slate-300 font-mono truncate">
-                WebRTC Live Test · {activeWebCustomer.phone_number}
+                Browser rehearsal · No CRM updates
               </p>
             </div>
           </div>
@@ -744,6 +770,7 @@ const Dashboard = ({
         </div>
       )}
 
+      {analytics?.total_leads > totalCount && <p className="text-xs v-text-secondary">Search and campaigns cover the latest {totalCount} contacts. Export CSV for the full directory.</p>}
       {/* Feedback & Errors */}
       {error && (
         <div className="bg-rose-500/10 border border-rose-500/25 text-rose-500 p-3 rounded-xl flex items-center justify-between gap-3 animate-fade-in shrink-0">
@@ -774,8 +801,8 @@ const Dashboard = ({
 
       {/* Executive Telemetry Strip: 4 Click-to-Filter KPIs + Conversion Ring */}
       {selectedCompanyId && (
-        <div className="grid grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3 shrink-0">
-          <div className="col-span-1 lg:col-span-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-12 gap-2.5 sm:gap-3 shrink-0">
+          <div className="col-span-1 xl:col-span-2">
             <AnimatedCounter
               value={totalCount}
               label="Total Leads"
@@ -786,7 +813,7 @@ const Dashboard = ({
               onClick={() => setStatusFilter('ALL')}
             />
           </div>
-          <div className="col-span-1 lg:col-span-2">
+          <div className="col-span-1 xl:col-span-2">
             <AnimatedCounter
               value={qualifiedCount}
               label="Qualified"
@@ -799,7 +826,7 @@ const Dashboard = ({
               }
             />
           </div>
-          <div className="col-span-1 lg:col-span-2">
+          <div className="col-span-1 xl:col-span-2">
             <AnimatedCounter
               value={needsReviewCount}
               label="Needs Review"
@@ -812,7 +839,7 @@ const Dashboard = ({
               }
             />
           </div>
-          <div className="col-span-1 lg:col-span-2">
+          <div className="col-span-1 xl:col-span-2">
             <AnimatedCounter
               value={notInterestedCount}
               label="Not Interested"
@@ -829,7 +856,7 @@ const Dashboard = ({
           </div>
 
           {/* Conversion Telemetry Card */}
-          <div className="col-span-2 lg:col-span-4 h-full v-surface rounded-xl px-3.5 py-2 sm:py-2.5 flex items-center gap-3">
+          <div className="col-span-2 sm:col-span-4 h-full v-surface rounded-xl px-3.5 py-2 sm:py-2.5 flex items-center gap-3">
             <div className="relative w-10 h-10 shrink-0 flex items-center justify-center">
               <svg className="w-10 h-10 -rotate-90" viewBox="0 0 40 40">
                 <circle
@@ -868,11 +895,11 @@ const Dashboard = ({
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold v-text-primary leading-tight">
-                  Conversion Funnel
+                  Qualified share
                 </span>
                 {avgConfidence > 0 && (
                   <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-indigo-500/12 text-indigo-500 tabular-nums">
-                    Avg {avgConfidence}% conf
+                    Avg score {avgConfidence}%
                   </span>
                 )}
               </div>
@@ -919,7 +946,7 @@ const Dashboard = ({
       {selectedCompanyId && (
         <div className="v-surface rounded-2xl overflow-hidden flex flex-col flex-1 min-h-0">
           {/* Toolbar */}
-          <div className="border-b v-border p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 v-surface-muted shrink-0">
+          <div className="border-b v-border p-3 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 v-surface-muted shrink-0">
             <div className="flex items-center gap-3">
               <div className="w-9 h-9 rounded-xl bg-blue-500/12 border border-blue-500/20 flex items-center justify-center text-blue-600 shrink-0">
                 <Users className="w-4 h-4" />
@@ -929,13 +956,13 @@ const Dashboard = ({
                   Lead Directory
                 </h3>
                 <p className="text-[11px] v-text-muted tabular-nums">
-                  Showing {filteredCustomers.length} of {totalCount} prospects
+                  Showing {filteredCustomers.length} of {analytics?.total_leads ?? totalCount} prospects
                 </p>
               </div>
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-2.5">
-              <div className="relative w-full sm:w-52 lg:w-60">
+              <div className="relative w-full sm:w-52 xl:w-60">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 v-text-muted pointer-events-none" />
                 <input
                   type="text"
@@ -946,7 +973,7 @@ const Dashboard = ({
                 />
               </div>
 
-              <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                 <button
                   onClick={() => {
                     setAddLeadError('');
@@ -974,6 +1001,7 @@ const Dashboard = ({
                       document.body.appendChild(link);
                       link.click();
                       link.remove();
+                        window.URL.revokeObjectURL(url);
                     } catch (e) {
                       console.error('Export failed', e);
                     }
@@ -986,15 +1014,16 @@ const Dashboard = ({
                 </button>
 
                 <button
-                  onClick={handleTriggerCampaign}
-                  disabled={triggering || pendingCount === 0}
-                  className={`flex-1 sm:flex-none whitespace-nowrap relative overflow-hidden flex items-center justify-center gap-1.5 px-2.5 sm:px-4 h-9 sm:h-10 rounded-xl font-semibold text-xs sm:text-sm transition-all group ${
-                    triggering || pendingCount === 0
+                  onClick={() => setAudience(pendingResults)}
+                  title={workspaceFiltered ? 'Clear filters to review a workspace-wide campaign' : 'Review outbound calls'}
+                  disabled={!canReview || workspaceFiltered}
+                  className={`flex-1 min-w-fit sm:flex-none whitespace-nowrap relative overflow-hidden flex items-center justify-center gap-1.5 px-2.5 sm:px-4 h-9 sm:h-10 rounded-xl font-semibold text-xs sm:text-sm transition-all group ${
+                    !canReview || workspaceFiltered
                       ? 'v-surface-muted v-text-muted opacity-60 cursor-not-allowed'
                       : 'bg-gradient-to-r from-blue-600 via-cyan-600 to-teal-500 text-white hover:shadow-md hover:shadow-blue-500/20 active:scale-95'
                   }`}
                 >
-                  {!triggering && pendingCount > 0 && (
+                  {!triggering && pendingResults.length > 0 && (
                     <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent group-hover:animate-[shimmer_1.5s_infinite]" />
                   )}
                   {triggering ? (
@@ -1002,12 +1031,17 @@ const Dashboard = ({
                   ) : (
                     <PhoneForwarded className="w-4 h-4 shrink-0" />
                   )}
-                  <span>{triggering ? 'Dialing...' : `Launch (${pendingCount})`}</span>
+                  <span>{triggering ? 'Queueing…' : 'Review calls'}</span>
                 </button>
               </div>
             </div>
           </div>
 
+          {workspaceFiltered && (
+            <p className="px-4 pt-2 text-xs v-text-secondary">
+              Campaigns apply to the whole workspace. Clear filters to review all pending leads.
+            </p>
+          )}
           {/* Filter Pills */}
           <div className="px-3 sm:px-5 py-2 border-b v-border flex flex-wrap items-center gap-1.5 shrink-0">
             {filterTabs.map((tab) => {
@@ -1072,7 +1106,7 @@ const Dashboard = ({
             ) : (
               <>
                 {/* Desktop Table */}
-                <table className="hidden sm:table min-w-full divide-y v-border">
+                <table className="hidden xl:table min-w-full divide-y v-border">
                   <thead className="v-surface-muted sticky top-0 z-10 backdrop-blur-md">
                     <tr>
                       <th
@@ -1112,7 +1146,7 @@ const Dashboard = ({
                       const isThisWebCall =
                         (webCallState === 'active' || webCallState === 'connecting') &&
                         activeWebCustomer?._id === customer._id;
-                      const hasScore = customer.confidence_score !== undefined;
+                      const hasScore = customer.confidence_score != null;
 
                       return (
                         <tr
@@ -1158,12 +1192,12 @@ const Dashboard = ({
                                         : 'bg-rose-500/12 text-rose-600'
                                     }`}
                                   >
-                                    {(customer.confidence_score * 100).toFixed(0)}% conf
+                                    {(customer.confidence_score * 100).toFixed(0)}% score
                                   </span>
                                 )}
                                 {customer.sentiment && (
                                   <span className="text-[11px] v-text-muted font-medium">
-                                    {customer.sentiment === 'POSITIVE'
+                                    {customer.do_not_call ? 'Do not call' : customer.sentiment === 'POSITIVE'
                                       ? 'Positive'
                                       : customer.sentiment === 'NEGATIVE'
                                       ? 'Negative'
@@ -1174,7 +1208,7 @@ const Dashboard = ({
                             ) : (
                               <span className="text-[11px] v-text-muted inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md v-surface-muted">
                                 <Activity className="w-3 h-3 opacity-60" />
-                                Awaiting call
+                                {customer.do_not_call ? 'Do not call' : customer.status === 'FAILED' ? 'Call failed' : 'No score'}
                               </span>
                             )}
                           </td>
@@ -1205,7 +1239,7 @@ const Dashboard = ({
                                     </>
                                   ) : (
                                     <>
-                                      <Mic className="w-3.5 h-3.5" /> Web Call
+                                      <Mic className="w-3.5 h-3.5" /> Web test
                                     </>
                                   )}
                                 </button>
@@ -1226,7 +1260,7 @@ const Dashboard = ({
                 </table>
 
                 {/* Mobile Cards */}
-                <div className="sm:hidden p-2.5 space-y-2.5">
+                <div className="xl:hidden p-2.5 space-y-2.5">
                   {filteredCustomers.map((customer) => {
                     const isThisWebCall =
                       (webCallState === 'active' || webCallState === 'connecting') &&
@@ -1261,17 +1295,17 @@ const Dashboard = ({
                           </p>
                         )}
 
-                        <div className="flex items-center justify-between pt-2 border-t v-border text-[11px] v-text-muted">
+                        <div className="flex flex-wrap items-center justify-between pt-2 border-t v-border text-[11px] v-text-muted">
                           <span className="flex items-center gap-1.5">
-                            {customer.confidence_score !== undefined ? (
+                            {customer.confidence_score != null ? (
                               <span className="font-semibold text-indigo-500 tabular-nums">
-                                {(customer.confidence_score * 100).toFixed(0)}% conf ·{' '}
+                                {(customer.confidence_score * 100).toFixed(0)}% score ·{' '}
                                 {customer.sentiment || 'NEUTRAL'}
                               </span>
                             ) : (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md v-surface-muted">
                                 <Activity className="w-3 h-3 opacity-60" />
-                                Awaiting call
+                                {customer.do_not_call ? 'Do not call' : customer.status === 'FAILED' ? 'Call failed' : 'No score'}
                               </span>
                             )}
                           </span>
@@ -1297,14 +1331,14 @@ const Dashboard = ({
                                   </>
                                 ) : (
                                   <>
-                                    <Mic className="w-3 h-3" /> Call
+                                    <Mic className="w-3 h-3" /> Web test
                                   </>
                                 )}
                               </button>
                             )}
-                            <span className="text-blue-600 font-semibold flex items-center gap-0.5">
+                            <button onClick={() => openLeadModal(customer)} className="text-blue-600 font-semibold flex items-center gap-0.5">
                               Inspect <ChevronRight className="w-3 h-3" />
-                            </span>
+                            </button>
                           </div>
                         </div>
                       </div>
@@ -1316,6 +1350,10 @@ const Dashboard = ({
           </div>
         </div>
       )}
+
+      {audience && <CampaignReview pending={audience} company={selectedCompany?.name}
+        selectedCampaigns={selectedCampaigns}
+        onCancel={() => setAudience(null)} onLaunch={handleTriggerCampaign} />}
 
       {/* Lead Inspector Modal */}
       {selectedLead &&
@@ -1329,6 +1367,7 @@ const Dashboard = ({
               onClick={(e) => e.stopPropagation()}
             >
               <button
+                aria-label="Close lead details"
                 onClick={() => setSelectedLead(null)}
                 className="absolute top-4 right-4 p-1.5 rounded-xl v-text-muted v-row-hover transition-colors"
               >
@@ -1354,6 +1393,8 @@ const Dashboard = ({
                 </div>
               </div>
 
+              {leadError && <p role="alert" className="text-rose-600 text-xs mb-3">{leadError}</p>}
+              {selectedLead.do_not_call && <p role="status" className="text-rose-600 p-3 font-semibold">Do not call · Contact blocked</p>}
               {statusFeedback && (
                 <div className="mb-3 p-2.5 bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 text-xs font-semibold rounded-xl flex items-center gap-2 shrink-0">
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -1387,8 +1428,12 @@ const Dashboard = ({
                   </div>
                 )}
 
+                {selectedCampaigns && (
+                  <PermissionPanel contact={selectedLead} key={selectedLead._id}
+                    onRefresh={() => fetchCustomers(selectedCompanyId)} />
+                )}
                 {/* LangGraph AI Card */}
-                {(selectedLead.confidence_score !== undefined ||
+                {(selectedLead.confidence_score != null ||
                   selectedLead.sentiment ||
                   selectedLead.review_notes ||
                   selectedLead.last_call_error) && (
@@ -1425,16 +1470,16 @@ const Dashboard = ({
                         )}
                         {selectedLead.confidence_tier && (
                           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full v-surface-elevated v-text-muted uppercase">
-                            {selectedLead.confidence_tier} Conf
+                            {selectedLead.confidence_tier} evidence
                           </span>
                         )}
                       </div>
                     </div>
 
-                    {selectedLead.confidence_score !== undefined && (
+                    {selectedLead.confidence_score != null && (
                       <div className="space-y-2">
                         <div className="flex justify-between text-xs v-text-secondary font-medium">
-                          <span>Calibrated Confidence</span>
+                          <span>Evidence score</span>
                           <span className="font-semibold v-text-primary tabular-nums">
                             {(selectedLead.confidence_score * 100).toFixed(0)}%
                           </span>
@@ -1496,9 +1541,30 @@ const Dashboard = ({
                       </div>
                     )}
 
+                    {selectedLead.extracted_insights?.evidence_quote && (
+                      <blockquote className="my-2 border-l-2 border-teal-500 pl-3 text-xs v-text-secondary break-words">
+                        <span className="block font-semibold mb-1">Customer quote</span>
+                        “{selectedLead.extracted_insights.evidence_quote}”
+                      </blockquote>
+                    )}
+                    {selectedLead.ai_reasoning && (
+                      <div className="v-surface-elevated p-3 rounded-xl space-y-1">
+                        <p className="text-[10px] uppercase tracking-wider font-semibold text-indigo-500">
+                          AI Evaluation
+                        </p>
+                        <p className="text-xs v-text-secondary leading-relaxed">
+                          {selectedLead.ai_reasoning}
+                        </p>
+                      </div>
+                    )}
                     {selectedLead.review_notes && (
-                      <div className="v-surface-elevated p-3 rounded-xl text-xs v-text-secondary leading-relaxed">
-                        {selectedLead.review_notes}
+                      <div className="v-surface-elevated p-3 rounded-xl space-y-1">
+                        <p className="text-[10px] uppercase tracking-wider font-semibold v-text-muted">
+                          Operator Note
+                        </p>
+                        <p className="text-xs v-text-secondary leading-relaxed">
+                          {selectedLead.review_notes}
+                        </p>
                       </div>
                     )}
 
@@ -1524,7 +1590,7 @@ const Dashboard = ({
                       <ArrowUpRight className="w-3.5 h-3.5" />
                     </button>
                   )}
-                  {['PENDING', 'FAILED', 'NEEDS_REVIEW'].includes(selectedLead.status) && (
+                  {(!selectedCampaigns || selectedLead.call_permission) && !selectedLead.do_not_call && ['PENDING', 'FAILED', 'NEEDS_REVIEW'].includes(selectedLead.status) && (
                     <button
                       type="button"
                       disabled={updatingStatus}
@@ -1578,7 +1644,7 @@ const Dashboard = ({
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => handleStatusChange('PENDING')}
-                    disabled={updatingStatus || selectedLead.status === 'PENDING'}
+                    disabled={updatingStatus || selectedLead.do_not_call || selectedLead.status === 'PENDING'}
                     className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl v-surface-muted v-row-hover v-text-secondary transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
@@ -1611,6 +1677,7 @@ const Dashboard = ({
               onClick={(e) => e.stopPropagation()}
             >
               <button
+                aria-label="Close add lead"
                 onClick={() => setShowAddLeadModal(false)}
                 className="absolute top-4 right-4 p-1.5 rounded-lg v-text-muted v-row-hover"
               >
