@@ -23,7 +23,12 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const config = error.config;
-    if (!config) return Promise.reject(error);
+    if (Array.isArray(error.response?.data?.detail)) {
+      error.response.data.detail = error.response.data.detail.map(item => item.msg).join(' · ');
+    }
+    if (!config || axios.isCancel(error) || !['get', 'head'].includes(config.method)) {
+      return Promise.reject(error);
+    }
 
     const isColdStartError =
       !error.response ||
@@ -66,11 +71,6 @@ export const register = async (full_name, email, password) => {
   return response.data;
 };
 
-export const resetPassword = async (email) => {
-  const response = await api.post('/auth/reset-password', { email });
-  return response.data;
-};
-
 export const getMe = async () => {
   const response = await api.get('/auth/me');
   return response.data;
@@ -91,7 +91,18 @@ export const getCustomers = async (companyId) => {
   return response.data;
 };
 
-export const triggerCampaign = async (companyId) => {
+export const setCallPermission = async (customerId, permitted, reference) => {
+  const response = await api.put(`/customers/${customerId}/call-permission`, { permitted, reference });
+  return response.data;
+};
+
+export const triggerCampaign = async (companyId, customerIds) => {
+  // Use a distinct route so an older server can never silently ignore a selection.
+  const response = await api.post('/campaign/trigger-selected', { company_id: companyId, customer_ids: customerIds });
+  return response.data;
+};
+
+export const triggerWorkspaceCampaign = async (companyId) => {
   const response = await api.post('/campaign/trigger', { company_id: companyId });
   return response.data;
 };
