@@ -97,7 +97,13 @@ export const setCallPermission = async (customerId, permitted, reference) => {
 };
 
 export const triggerCampaign = async (companyId, customerIds) => {
-  const response = await api.post('/campaign/trigger', { company_id: companyId, customer_ids: customerIds });
+  // Use a distinct route so an older server can never silently ignore a selection.
+  const response = await api.post('/campaign/trigger-selected', { company_id: companyId, customer_ids: customerIds });
+  return response.data;
+};
+
+export const triggerWorkspaceCampaign = async (companyId) => {
+  const response = await api.post('/campaign/trigger', { company_id: companyId });
   return response.data;
 };
 

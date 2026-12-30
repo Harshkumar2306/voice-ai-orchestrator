@@ -38,6 +38,7 @@ import {
 import {
   getCustomers,
   triggerCampaign,
+  triggerWorkspaceCampaign,
   callSingleCustomer,
   getAnalytics,
   exportLeadsCsv,
@@ -194,6 +195,7 @@ const formatDuration = (seconds) => {
 
 const Dashboard = ({
   companies = [],
+  selectedCampaigns = false,
   selectedCompanyId = '',
   onSelectCompany,
   globalSearch = '',
@@ -422,12 +424,16 @@ const Dashboard = ({
 
   const handleTriggerCampaign = async (contactIds) => {
     setAudience(null);
-    if (!selectedCompanyId || !contactIds.length || triggering) return;
+    if (!selectedCompanyId || triggering) return;
+    if (selectedCampaigns && !contactIds?.length) return;
+    if (!selectedCampaigns && (contactIds || activeSearch || !['ALL', 'PENDING'].includes(statusFilter))) return;
     setTriggering(true);
     setError('');
     setCampaignNotice('');
     try {
-      const res = await triggerCampaign(selectedCompanyId, contactIds);
+      const res = selectedCampaigns
+        ? await triggerCampaign(selectedCompanyId, contactIds)
+        : await triggerWorkspaceCampaign(selectedCompanyId);
       const count = res?.triggered_count;
       setCampaignNotice(
         count
@@ -607,6 +613,8 @@ const Dashboard = ({
     .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
 
   const pendingResults = filteredCustomers.filter(c => c.status === 'PENDING');
+  const canReview = !triggering && pendingResults.length > 0;
+  const workspaceFiltered = !selectedCampaigns && (activeSearch || !['ALL', 'PENDING'].includes(statusFilter));
   const pendingCount = customers.filter((c) => c.status === 'PENDING').length;
   const callingCount = customers.filter((c) => c.status === 'CALL_INITIATED').length;
   const qualifiedCount = customers.filter((c) => c.status === 'QUALIFIED').length;
@@ -1007,9 +1015,10 @@ const Dashboard = ({
 
                 <button
                   onClick={() => setAudience(pendingResults)}
-                  disabled={triggering || !pendingResults.length}
+                  title={workspaceFiltered ? 'Clear filters to review a workspace-wide campaign' : 'Review outbound calls'}
+                  disabled={!canReview || workspaceFiltered}
                   className={`flex-1 min-w-fit sm:flex-none whitespace-nowrap relative overflow-hidden flex items-center justify-center gap-1.5 px-2.5 sm:px-4 h-9 sm:h-10 rounded-xl font-semibold text-xs sm:text-sm transition-all group ${
-                    triggering || !pendingResults.length
+                    !canReview || workspaceFiltered
                       ? 'v-surface-muted v-text-muted opacity-60 cursor-not-allowed'
                       : 'bg-gradient-to-r from-blue-600 via-cyan-600 to-teal-500 text-white hover:shadow-md hover:shadow-blue-500/20 active:scale-95'
                   }`}
@@ -1028,6 +1037,11 @@ const Dashboard = ({
             </div>
           </div>
 
+          {workspaceFiltered && (
+            <p className="px-4 pt-2 text-xs v-text-secondary">
+              Campaigns apply to the whole workspace. Clear filters to review all pending leads.
+            </p>
+          )}
           {/* Filter Pills */}
           <div className="px-3 sm:px-5 py-2 border-b v-border flex flex-wrap items-center gap-1.5 shrink-0">
             {filterTabs.map((tab) => {
@@ -1338,6 +1352,7 @@ const Dashboard = ({
       )}
 
       {audience && <CampaignReview pending={audience} company={selectedCompany?.name}
+        selectedCampaigns={selectedCampaigns}
         onCancel={() => setAudience(null)} onLaunch={handleTriggerCampaign} />}
 
       {/* Lead Inspector Modal */}
@@ -1413,8 +1428,10 @@ const Dashboard = ({
                   </div>
                 )}
 
-                <PermissionPanel contact={selectedLead} key={selectedLead._id}
-                  onRefresh={() => fetchCustomers(selectedCompanyId)} />
+                {selectedCampaigns && (
+                  <PermissionPanel contact={selectedLead} key={selectedLead._id}
+                    onRefresh={() => fetchCustomers(selectedCompanyId)} />
+                )}
                 {/* LangGraph AI Card */}
                 {(selectedLead.confidence_score != null ||
                   selectedLead.sentiment ||
@@ -1561,7 +1578,7 @@ const Dashboard = ({
                       <ArrowUpRight className="w-3.5 h-3.5" />
                     </button>
                   )}
-                  {selectedLead.call_permission && !selectedLead.do_not_call && ['PENDING', 'FAILED', 'NEEDS_REVIEW'].includes(selectedLead.status) && (
+                  {(!selectedCampaigns || selectedLead.call_permission) && !selectedLead.do_not_call && ['PENDING', 'FAILED', 'NEEDS_REVIEW'].includes(selectedLead.status) && (
                     <button
                       type="button"
                       disabled={updatingStatus}

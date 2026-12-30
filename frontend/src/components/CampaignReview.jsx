@@ -50,7 +50,7 @@ export function PermissionPanel({ contact, onRefresh }) {
   );
 }
 
-export default function CampaignReview({ company, pending, onCancel, onLaunch }) {
+export default function CampaignReview({ company, pending, onCancel, onLaunch, selectedCampaigns }) {
   const dialog = useRef(null);
   const [confirmed, setConfirmed] = useState(false);
   const permitted = pending.filter(c => c.call_permission && !c.do_not_call);
@@ -62,6 +62,37 @@ export default function CampaignReview({ company, pending, onCancel, onLaunch })
     node.showModal();
     return () => node.close();
   }, []);
+
+  // Legacy Render builds only support a workspace-wide launch. Never show a
+  // list of selected recipients when the server cannot honor that selection.
+  if (!selectedCampaigns) {
+    return (
+      <dialog ref={dialog} onCancel={onCancel} aria-labelledby="workspace-calls"
+        className="m-auto w-[min(94vw,30rem)] max-h-[90dvh] overflow-y-auto rounded-2xl v-surface-elevated backdrop:bg-slate-950/55 p-5 space-y-4">
+        <div>
+          <p className="font-semibold text-blue-600 text-xs break-words">{company}</p>
+          <h2 id="workspace-calls" className="font-display font-semibold text-xl">Review workspace calls</h2>
+        </div>
+        <p className="text-sm v-text-secondary">
+          The current server calls up to 500 pending leads across this workspace.
+          It chooses the recipients at launch, including any newly added leads.
+          Filters cannot restrict this campaign.
+        </p>
+        <label className="flex items-start gap-2 text-sm v-surface-muted rounded-xl p-3">
+          <input type="checkbox" className="accent-blue-600 !min-h-0 mt-1" checked={confirmed}
+            onChange={e => setConfirmed(e.target.checked)} />
+          I verified consent, opt-outs and local calling hours for all pending contacts. These are real, billable calls.
+        </label>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button onClick={onCancel} className="px-4 py-2 v-surface-muted text-sm rounded-xl">Cancel</button>
+          <button disabled={!confirmed} onClick={() => onLaunch(null)}
+            className="rounded-xl px-4 py-2 text-sm font-semibold bg-blue-600 text-white disabled:opacity-50">
+            Launch workspace calls
+          </button>
+        </div>
+      </dialog>
+    );
+  }
 
   return (
     <dialog ref={dialog} onCancel={onCancel} aria-labelledby="audience-heading"

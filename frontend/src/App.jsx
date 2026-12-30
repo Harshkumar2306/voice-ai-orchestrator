@@ -264,7 +264,11 @@ function App() {
 
       ws.onopen = () => {
         attempt = 0;
-        ws.send(localStorage.getItem('token') || '');
+        if (user.capabilities?.authenticated_socket) {
+          ws.send(localStorage.getItem('token') || '');
+        } else {
+          setWsStatus('connected');
+        }
         clearInterval(heartbeatInterval);
         heartbeatInterval = setInterval(() => {
           if (ws && ws.readyState === WebSocket.OPEN) {
@@ -980,6 +984,7 @@ function App() {
         <main className="flex-1 min-w-0 flex flex-col lg:overflow-hidden lg:h-full lg:min-h-0">
           {activeTab === 'campaigns' && (
             <Dashboard
+              selectedCampaigns={user.capabilities?.selected_campaigns === true}
               key={selectedCompanyId}
               companies={companies}
               selectedCompanyId={selectedCompanyId}
