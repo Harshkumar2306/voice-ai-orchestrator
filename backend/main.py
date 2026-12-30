@@ -370,6 +370,7 @@ class CampaignRequest(BaseModel):
     customer_ids: list[str] = Field(min_length=1, max_length=500)
 
 
+@app.post("/api/campaign/trigger-selected")
 @app.post("/api/campaign/trigger")
 async def trigger_campaign(payload: CampaignRequest, background_tasks: BackgroundTasks, user: dict = Depends(provider_user)):
     company = await owned_company(payload.company_id, user)
@@ -687,6 +688,10 @@ class LoginRequest(BaseModel):
     email: str
     password: str
 
+# Clients without these flags keep the original workspace-wide UI.
+CLIENT_CAPABILITIES = {"authenticated_socket": True, "selected_campaigns": True}
+
+
 @app.post("/api/auth/register")
 async def register(req: RegisterRequest):
     raw_email = req.email.strip()
@@ -717,7 +722,7 @@ async def register(req: RegisterRequest):
     
     # Generate token
     access_token = create_access_token(data={"sub": norm_email, "id": str(result.inserted_id)})
-    return {"access_token": access_token, "token_type": "bearer", "user": {"id": str(result.inserted_id), "full_name": user_data["full_name"], "email": norm_email, "role": "Admin", "settings": user_data["settings"]}}
+    return {"access_token": access_token, "token_type": "bearer", "user": {"capabilities": CLIENT_CAPABILITIES, "id": str(result.inserted_id), "full_name": user_data["full_name"], "email": norm_email, "role": "Admin", "settings": user_data["settings"]}}
 
 @app.post("/api/auth/login")
 async def login(req: LoginRequest):
@@ -735,6 +740,7 @@ async def login(req: LoginRequest):
         "access_token": access_token, 
         "token_type": "bearer",
         "user": {
+            "capabilities": CLIENT_CAPABILITIES,
             "id": str(user["_id"]),
             "full_name": user["full_name"],
             "email": user["email"],
@@ -748,6 +754,7 @@ async def get_me(token_payload: dict = Depends(current_user)):
     user = token_payload
 
     return {
+        "capabilities": CLIENT_CAPABILITIES,
         "id": str(user["_id"]),
         "full_name": user["full_name"],
         "email": user["email"],

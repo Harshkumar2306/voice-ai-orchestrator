@@ -60,6 +60,7 @@ def lab():
                 "full_name": name, "email": name + "@example.org", "password": "local example only"
             })
             assert res.status_code == 200, res.text
+            assert res.json()["user"]["capabilities"]["authenticated_socket"] is True
             return {"Authorization": "Bearer " + res.json()["access_token"]}
         owner, other = register("Alice"), register("Jo")
         cid = client.post("/api/companies", headers=owner, json={
@@ -168,7 +169,7 @@ def test_exact_audience_and_denied_permissions(lab):
     assert c.put(url, headers=owner, json={"reference":"", "permitted":False}).status_code == 200
     assert c.put(url, headers=owner, json={"reference":"r", "permitted":True}).status_code == 409
     with patch.object(main, "trigger_outbound_call", AsyncMock(return_value={"id":"x"})) as dial:
-        url = "/api/campaign/trigger"
+        url = "/api/campaign/trigger-selected"
         assert c.post(url, headers=owner, json={"company_id":cid}).status_code == 422
         res = c.post(url, headers=owner, json={"company_id":cid, "customer_ids":[lead]})
         assert res.json()["triggered_count"] == 0
@@ -234,3 +235,9 @@ def test_database_id_schema():
     record = Company.model_validate({"_id":key, "name":"Sample", "instructions":"Test"})
     assert record.model_dump(mode="json", by_alias=True)["_id"] == str(key)
     assert "_id" in Company.model_json_schema()["properties"]
+
+def test_browser_capabilities_on_login_and_refresh(lab):
+    c, _, owner, *_ = lab
+    login = c.post("/api/auth/login", json={"email": "Alice@example.org", "password": "local example only"})
+    for data in [login.json()["user"], c.get("/api/auth/me", headers=owner).json()]:
+        assert data["capabilities"] == {"authenticated_socket": True, "selected_campaigns": True}
