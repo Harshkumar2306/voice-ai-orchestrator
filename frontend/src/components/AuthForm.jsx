@@ -6,22 +6,16 @@ import {
   User,
   AlertCircle,
   Loader2,
-  CheckCircle2,
   Eye,
   EyeOff,
   Sparkles,
   Radio,
   Activity,
-  Copy,
-  Check,
 } from 'lucide-react';
-import { login, register, resetPassword } from '../api';
+import { login, register } from '../api';
 
 const AuthForm = ({ onAuthSuccess }) => {
   const [isLogin, setIsLogin] = useState(true);
-  const [isResettingPassword, setIsResettingPassword] = useState(false);
-  const [tempPassword, setTempPassword] = useState('');
-  const [copiedTemp, setCopiedTemp] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [formData, setFormData] = useState({ full_name: '', email: '', password: '' });
   const [error, setError] = useState('');
@@ -33,18 +27,12 @@ const AuthForm = ({ onAuthSuccess }) => {
     setLoading(true);
 
     try {
-      if (isResettingPassword) {
-        const data = await resetPassword(formData.email);
-        setTempPassword(data.temporary_password);
-      } else {
-        const data = isLogin
-          ? await login(formData.email, formData.password)
-          : await register(formData.full_name, formData.email, formData.password);
-
-        if (data.access_token) {
-          localStorage.setItem('token', data.access_token);
-          onAuthSuccess(data.user);
-        }
+      const data = isLogin
+        ? await login(formData.email, formData.password)
+        : await register(formData.full_name, formData.email, formData.password);
+      if (data.access_token) {
+        localStorage.setItem('token', data.access_token);
+        onAuthSuccess(data.user);
       }
     } catch (err) {
       setError(err.response?.data?.detail || 'An error occurred. Please try again.');
@@ -57,12 +45,6 @@ const AuthForm = ({ onAuthSuccess }) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  const copyTempPassword = () => {
-    if (!tempPassword) return;
-    navigator.clipboard.writeText(tempPassword);
-    setCopiedTemp(true);
-    setTimeout(() => setCopiedTemp(false), 2000);
-  };
 
   return (
     <div className="min-h-[100dvh] v-shell-bg flex items-center justify-center p-4 sm:p-6 relative overflow-hidden">
@@ -132,10 +114,10 @@ const AuthForm = ({ onAuthSuccess }) => {
                       style={{ animationDelay: '0.45s' }}
                     />
                   </div>
-                  <span className="font-medium text-slate-200">Live LangGraph Evaluation</span>
+                  <span className="font-medium text-slate-200">Example evaluation</span>
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-medium text-[11px]">
-                  88% Confidence
+                  88% evidence
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-2 text-[11px] text-slate-300">
@@ -186,16 +168,12 @@ const AuthForm = ({ onAuthSuccess }) => {
 
           <div className="mb-7">
             <h1 className="font-display text-2xl sm:text-3xl font-semibold v-text-primary tracking-tight">
-              {isResettingPassword
-                ? 'Reset Password'
-                : isLogin
+              {isLogin
                 ? 'Welcome back'
-                : 'Create workspace'}
+                : 'Create account'}
             </h1>
             <p className="text-xs sm:text-sm v-text-secondary mt-1.5 leading-relaxed">
-              {isResettingPassword
-                ? 'Enter your registered email to generate a temporary recovery password.'
-                : isLogin
+              {isLogin
                 ? 'Sign in to orchestrate outbound campaigns and monitor live voice evaluations.'
                 : 'Register your operator account to start managing multi-tenant voice agents.'}
             </p>
@@ -208,45 +186,8 @@ const AuthForm = ({ onAuthSuccess }) => {
             </div>
           )}
 
-          {tempPassword && (
-            <div className="mb-5 p-4 bg-emerald-500/10 rounded-2xl flex flex-col items-center gap-2 border border-emerald-500/25 animate-fade-in text-center">
-              <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-emerald-600">
-                <CheckCircle2 className="w-4 h-4" />
-                Temporary Password Generated
-              </div>
-              <div className="flex items-center gap-2 v-input px-3.5 py-2 rounded-xl shadow-inner">
-                <span className="text-lg font-mono font-semibold tracking-widest select-all">
-                  {tempPassword}
-                </span>
-                <button
-                  type="button"
-                  onClick={copyTempPassword}
-                  className="p-1.5 rounded-lg hover:bg-emerald-500/10 text-emerald-600 transition-colors"
-                  title="Copy password"
-                >
-                  {copiedTemp ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                </button>
-              </div>
-              <p className="text-[11px] v-text-secondary">
-                Copy this password or jump straight to Sign In with it pre-filled.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setFormData((prev) => ({ ...prev, password: tempPassword }));
-                  setIsResettingPassword(false);
-                  setIsLogin(true);
-                  setError('');
-                }}
-                className="mt-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
-              >
-                Use Temp Password &amp; Sign In
-              </button>
-            </div>
-          )}
-
           <form onSubmit={handleSubmit} className="space-y-4">
-            {!isLogin && !isResettingPassword && (
+            {!isLogin && (
               <div>
                 <label className="block text-xs font-medium v-text-secondary mb-1.5">
                   Full Name
@@ -255,7 +196,7 @@ const AuthForm = ({ onAuthSuccess }) => {
                   <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 v-text-muted" />
                   <input
                     type="text"
-                    name="full_name"
+                    name="full_name" aria-label="Full Name"
                     placeholder="Alex Rivera"
                     required
                     value={formData.full_name}
@@ -274,7 +215,7 @@ const AuthForm = ({ onAuthSuccess }) => {
                 <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 v-text-muted" />
                 <input
                   type="email"
-                  name="email"
+                  name="email" aria-label="Email Address"
                   placeholder="name@company.com"
                   required
                   value={formData.email}
@@ -284,32 +225,20 @@ const AuthForm = ({ onAuthSuccess }) => {
               </div>
             </div>
 
-            {!isResettingPassword && (
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-xs font-medium v-text-secondary">
                     Password
                   </label>
-                  {isLogin && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsResettingPassword(true);
-                        setError('');
-                        setTempPassword('');
-                      }}
-                      className="text-xs font-medium text-blue-600 hover:text-blue-500 hover:underline transition-colors"
-                    >
-                      Forgot password?
-                    </button>
-                  )}
                 </div>
                 <div className="relative">
                   <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 v-text-muted" />
                   <input
                     type={showPassword ? 'text' : 'password'}
-                    name="password"
-                    placeholder="••••••••"
+                    name="password" aria-label="Password"
+                    minLength={isLogin ? undefined : 12}
+                    autoComplete={isLogin ? 'current-password' : 'new-password'}
+                    placeholder={isLogin ? '••••••••' : 'At least 12 characters'}
                     required
                     value={formData.password}
                     onChange={handleChange}
@@ -325,7 +254,6 @@ const AuthForm = ({ onAuthSuccess }) => {
                   </button>
                 </div>
               </div>
-            )}
 
             <button
               type="submit"
@@ -337,8 +265,6 @@ const AuthForm = ({ onAuthSuccess }) => {
                   <Loader2 className="w-4 h-4 animate-spin" />
                   <span>Authenticating...</span>
                 </>
-              ) : isResettingPassword ? (
-                'Generate Recovery Password'
               ) : isLogin ? (
                 'Sign In to Studio'
               ) : (
@@ -348,23 +274,6 @@ const AuthForm = ({ onAuthSuccess }) => {
           </form>
 
           <div className="mt-6 pt-5 border-t v-border text-center text-xs sm:text-sm v-text-secondary">
-            {isResettingPassword ? (
-              <>
-                Remembered your password?{' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsResettingPassword(false);
-                    setError('');
-                    setTempPassword('');
-                    setIsLogin(true);
-                  }}
-                  className="font-semibold text-blue-600 hover:underline"
-                >
-                  Back to Sign In
-                </button>
-              </>
-            ) : (
               <>
                 {isLogin ? "Don't have an account? " : 'Already have an account? '}
                 <button
@@ -378,7 +287,6 @@ const AuthForm = ({ onAuthSuccess }) => {
                   {isLogin ? 'Create one' : 'Sign in'}
                 </button>
               </>
-            )}
           </div>
         </div>
       </div>

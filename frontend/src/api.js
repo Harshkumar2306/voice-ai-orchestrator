@@ -23,7 +23,9 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const config = error.config;
-    if (!config) return Promise.reject(error);
+    if (!config || axios.isCancel(error) || !['get', 'head'].includes(config.method)) {
+      return Promise.reject(error);
+    }
 
     const isColdStartError =
       !error.response ||
@@ -63,11 +65,6 @@ export const login = async (email, password) => {
 
 export const register = async (full_name, email, password) => {
   const response = await api.post('/auth/register', { full_name, email, password });
-  return response.data;
-};
-
-export const resetPassword = async (email) => {
-  const response = await api.post('/auth/reset-password', { email });
   return response.data;
 };
 

@@ -6,16 +6,20 @@ from contextlib import asynccontextmanager
 from bson import ObjectId
 
 # Local imports
-from database import seed_database, db
-from models import Company, Customer, LeadStatus, CallLog, User, CustomerCreate
-from vapi import trigger_outbound_call
-from agent import app_graph
+from database import ensure_indexes, db
+from models import LeadStatus, CustomerCreate
+from vapi import trigger_outbound_call, normalize_phone
+from agent import app_graph, requests_no_contact, _segment_transcript
 from auth import get_password_hash, verify_password, create_access_token, decode_access_token
 from pydantic import BaseModel
 
 import asyncio
 import secrets
-import string
+import time
+from fastapi import Depends
+from fastapi.security import HTTPAuthorizationCredentials
+from pymongo.errors import DuplicateKeyError
+from access import current_user, provider_user, owned_company, owned_customer, object_id as _parse_object_id
 import os
 from typing import Optional, List
 from datetime import datetime
@@ -23,76 +27,52 @@ from datetime import datetime
 VAPI_CALL_SEMAPHORE = asyncio.Semaphore(5)
 
 
-def _parse_object_id(id_str: str, label: str = "ID") -> ObjectId:
-    """Validate and convert a hex string to a MongoDB ObjectId."""
-    if not ObjectId.is_valid(id_str):
-        raise HTTPException(status_code=400, detail=f"Invalid {label}")
-    return ObjectId(id_str)
-
-# ---------------------------------------------------------------------------
-# WebSocket Connection Manager
-# ---------------------------------------------------------------------------
 class ConnectionManager:
     def __init__(self):
-        self.active_connections: list[WebSocket] = []
-
-    async def connect(self, websocket: WebSocket):
-        await websocket.accept()
-        self.active_connections.append(websocket)
-
-    def disconnect(self, websocket: WebSocket):
-        if websocket in self.active_connections:
-            self.active_connections.remove(websocket)
+        self.connections = {}
 
     async def broadcast(self, message: dict):
-        stale = []
-        for connection in list(self.active_connections):
+        if not self.connections:
+            return
+        company_id = message.get("company_id")
+        if not company_id or not ObjectId.is_valid(company_id):
+            return
+        company = await db.companies.find_one({"_id": ObjectId(company_id)})
+        if not company:
+            return
+        for socket, (owner, expiry) in list(self.connections.items()):
+            if owner != company.get("owner_id") or expiry <= time.time():
+                continue
             try:
-                await connection.send_json(message)
-            except Exception as e:
-                print(f"Failed to send websocket message: {e}")
-                stale.append(connection)
-        for conn in stale:
-            self.disconnect(conn)
+                await asyncio.wait_for(socket.send_json(message), timeout=2)
+            except Exception:
+                self.connections.pop(socket, None)
+
 
 manager = ConnectionManager()
 
-async def create_notification(title: str, message: str, notif_type: str = "info"):
-    # Send notification to all admin users for now
-    users = await db.users.find().to_list(100)
-    now_str = datetime.utcnow().isoformat() + "Z"
-    for u in users:
+async def create_notification(company_id: str, title: str, message: str, notif_type: str = "info"):
+    company = await db.companies.find_one({"_id": ObjectId(company_id)})
+    if company and company.get("owner_id"):
         await db.notifications.insert_one({
-            "user_id": str(u["_id"]),
-            "title": title,
-            "message": message,
-            "type": notif_type,
-            "is_read": False,
-            "created_at": now_str
+            "user_id": company["owner_id"], "company_id": company_id,
+            "title": title, "message": message, "type": notif_type,
+            "is_read": False, "created_at": datetime.utcnow().isoformat() + "Z",
         })
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Seed database
-    await seed_database()
-    
-    # Optionally override John Doe's number with a test number from environment
-    test_phone = os.getenv("TEST_PHONE_NUMBER")
-    if test_phone:
-        await db.customers.update_one(
-            {"name": "John Doe"},
-            {"$set": {"phone_number": test_phone}}
-        )
-    
+    await ensure_indexes()
     yield
-    # Shutdown
+
 
 app = FastAPI(title="Voice AI Orchestrator API", lifespan=lifespan)
 
 # Setup CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allow all origins for the prototype
+    allow_origins=[os.getenv("FRONTEND_URL", "http://localhost:5173").rstrip("/")],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -115,15 +95,15 @@ class BulkCustomersCreate(BaseModel):
 
 
 @app.get("/api/companies")
-async def get_companies():
-    companies = await db.companies.find().to_list(100)
+async def get_companies(user: dict = Depends(current_user)):
+    companies = await db.companies.find({"owner_id": user["id"]}).to_list(None)
     for c in companies:
         c["_id"] = str(c["_id"])
     return {"companies": companies}
 
 
 @app.post("/api/companies")
-async def create_company(req: CompanyCreate):
+async def create_company(req: CompanyCreate, user: dict = Depends(current_user)):
     """Create a new tenant workspace with custom AI agent instructions."""
     name = req.name.strip()
     instructions = req.instructions.strip()
@@ -133,6 +113,7 @@ async def create_company(req: CompanyCreate):
         raise HTTPException(status_code=400, detail="Agent instructions are required")
 
     doc = {
+        "owner_id": user["id"],
         "name": name,
         "instructions": instructions,
         "created_at": datetime.utcnow(),
@@ -142,19 +123,28 @@ async def create_company(req: CompanyCreate):
     return {"company": doc}
 
 @app.get("/api/customers/{company_id}")
-async def get_customers(company_id: str):
+async def get_customers(company_id: str, company: dict = Depends(owned_company)):
     customers = await db.customers.find({"company_id": company_id}).to_list(1000)
     for c in customers:
         c["_id"] = str(c["_id"])
     return {"customers": customers}
 
 @app.post("/api/customers")
-async def add_customer(req: CustomerCreate):
+async def add_customer(req: CustomerCreate, user: dict = Depends(current_user)):
+    await owned_company(req.company_id, user)
+    if not req.name.strip():
+        raise HTTPException(400, "Name is required")
+    try:
+        phone = normalize_phone(req.phone_number)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    if await suppressed({"company_id": req.company_id, "phone_number": phone}):
+        raise HTTPException(409, "Contact is on the do-not-call list")
     new_customer = {
         "company_id": req.company_id,
         "name": req.name.strip(),
         "email": req.email.strip() if req.email else None,
-        "phone_number": req.phone_number.strip(),
+        "phone_number": phone,
         "status": LeadStatus.PENDING.value,
         "created_at": datetime.utcnow()
     }
@@ -170,20 +160,23 @@ async def add_customer(req: CustomerCreate):
 
 
 @app.post("/api/customers/bulk")
-async def add_customers_bulk(req: BulkCustomersCreate):
-    """Batch import multiple leads into a tenant workspace."""
-    comp_obj_id = _parse_object_id(req.company_id, "company ID")
-    company = await db.companies.find_one({"_id": comp_obj_id})
-    if not company:
-        raise HTTPException(status_code=404, detail="Company not found")
+async def add_customers_bulk(req: BulkCustomersCreate, user: dict = Depends(current_user)):
+    await owned_company(req.company_id, user)
+    if len(req.customers) > 500:
+        raise HTTPException(400, "Import at most 500 contacts at a time")
 
     now = datetime.utcnow()
     docs = []
     for item in req.customers:
         name = item.name.strip()
-        phone = item.phone_number.strip()
-        if not name or not phone:
-            continue
+        if not name:
+            raise HTTPException(400, "Each row needs a name")
+        try:
+            phone = normalize_phone(item.phone_number)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        if await suppressed({"company_id": req.company_id, "phone_number": phone}):
+            raise HTTPException(409, "Import includes a suppressed contact. No contacts were added.")
         docs.append({
             "company_id": req.company_id,
             "name": name,
@@ -213,28 +206,27 @@ class CustomerStatusUpdate(BaseModel):
     notes: Optional[str] = None
 
 @app.patch("/api/customers/{customer_id}/status")
-async def update_customer_status(customer_id: str, req: CustomerStatusUpdate):
-    try:
-        obj_id = ObjectId(customer_id)
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid customer ID")
-
-    customer = await db.customers.find_one({"_id": obj_id})
-    if not customer:
-        raise HTTPException(status_code=404, detail="Customer not found")
-
+async def update_customer_status(customer_id: str, req: CustomerStatusUpdate, customer: dict = Depends(owned_customer)):
+    obj_id = customer["_id"]
+    if req.status in (LeadStatus.CALL_INITIATED, LeadStatus.FAILED):
+        raise HTTPException(400, "Call state is managed by the dispatcher")
+    if req.status == LeadStatus.PENDING and await suppressed(customer):
+        raise HTTPException(409, "This number is suppressed")
     update_fields = {"status": req.status.value}
     if req.status == LeadStatus.PENDING:
         update_fields["last_call_error"] = None
     if req.notes is not None:
         update_fields["review_notes"] = req.notes
 
-    await db.customers.update_one(
-        {"_id": obj_id},
+    if customer["status"] == "CALL_INITIATED":
+        raise HTTPException(409, "Wait until the call finishes")
+    updated = await db.customers.update_one(
+        {"_id": obj_id, "status": customer["status"]},
         {"$set": update_fields}
     )
 
-    # Broadcast update via WebSockets to all connected clients
+    if not updated.matched_count:
+        raise HTTPException(409, "Lead has changed, refresh before editing")
     await manager.broadcast({
         "type": "lead_updated",
         "customer_id": customer_id,
@@ -245,17 +237,13 @@ async def update_customer_status(customer_id: str, req: CustomerStatusUpdate):
     return {"message": "Status updated successfully", "status": req.status.value}
 
 @app.delete("/api/customers/{customer_id}")
-async def delete_customer(customer_id: str):
-    try:
-        obj_id = ObjectId(customer_id)
-    except Exception:
-        raise HTTPException(status_code=400, detail="Invalid customer ID")
-
-    customer = await db.customers.find_one({"_id": obj_id})
-    if not customer:
-        raise HTTPException(status_code=404, detail="Customer not found")
-
-    await db.customers.delete_one({"_id": obj_id})
+async def delete_customer(customer_id: str, customer: dict = Depends(owned_customer)):
+    obj_id = customer["_id"]
+    if customer["status"] == LeadStatus.CALL_INITIATED:
+        raise HTTPException(409, "Wait until the call finishes")
+    deleted = await db.customers.delete_one({"_id": obj_id, "status": customer["status"]})
+    if not deleted.deleted_count:
+        raise HTTPException(409, "Lead has changed, refresh before deleting")
     await db.call_logs.delete_many({"customer_id": customer_id})
 
     # Broadcast removal via WebSockets
@@ -269,98 +257,87 @@ async def delete_customer(customer_id: str):
     return {"message": "Customer deleted successfully"}
 
 
-@app.post("/api/campaign/trigger")
-async def trigger_campaign(payload: dict, background_tasks: BackgroundTasks):
-    company_id = payload.get("company_id")
-    if not company_id:
-        raise HTTPException(status_code=400, detail="company_id is required")
+def suppression_key(customer):
+    return customer["company_id"] + ":" + normalize_phone(customer["phone_number"])
 
-    company = await db.companies.find_one({"_id": _parse_object_id(company_id, "company ID")})
-    if not company:
-        raise HTTPException(status_code=404, detail="Company not found")
 
-    # Find PENDING customers
-    pending_customers = await db.customers.find({
-        "company_id": company_id,
-        "status": LeadStatus.PENDING.value
-    }).to_list(500)
+async def suppressed(customer):
+    try:
+        return bool(await db.suppressions.find_one({"_id": suppression_key(customer)}))
+    except ValueError:
+        return True
 
-    if not pending_customers:
-        return {"message": "No pending leads found for this company."}
 
-    for customer in pending_customers:
-        # Trigger outbound call in background to not block the response
-        background_tasks.add_task(trigger_single_call, customer, company)
-
-    await create_notification(
-        title="Campaign Started",
-        message=f"Started outbound campaign for {company.get('name', 'Company')} ({len(pending_customers)} leads).",
-        notif_type="info"
+async def claim(customer, statuses):
+    if await suppressed(customer):
+        return False
+    result = await db.customers.update_one(
+        {"_id": customer["_id"], "status": {"$in": statuses}},
+        {"$set": {"status": "CALL_INITIATED", "last_call_error": None, "last_vapi_call_id": None}},
     )
+    return bool(result.modified_count)
 
-    return {
-        "message": f"Successfully triggered campaign for {len(pending_customers)} leads.",
-        "triggered_count": len(pending_customers)
-    }
+
+class CampaignRequest(BaseModel):
+    company_id: str
+
+
+@app.post("/api/campaign/trigger")
+async def trigger_campaign(payload: CampaignRequest, background_tasks: BackgroundTasks, user: dict = Depends(provider_user)):
+    company = await owned_company(payload.company_id, user)
+    pending = db.customers.find({"company_id": payload.company_id, "status": "PENDING"})
+    count = 0
+    async for customer in pending:
+        if await claim(customer, ["PENDING"]):
+            background_tasks.add_task(trigger_single_call, customer, company)
+            count += 1
+        if count >= 500:
+            break
+    return {"message": f"Queued {count} eligible contacts.", "triggered_count": count}
+
 
 @app.post("/api/customers/{customer_id}/call")
-async def trigger_customer_call(customer_id: str, background_tasks: BackgroundTasks):
-    """Trigger an outbound Vapi call for a single lead cleanly."""
-    obj_id = _parse_object_id(customer_id, "customer ID")
-    customer = await db.customers.find_one({"_id": obj_id})
-    if not customer:
-        raise HTTPException(status_code=404, detail="Customer not found")
-
-    comp_id = str(customer.get("company_id", ""))
-    company = (
-        await db.companies.find_one({"_id": _parse_object_id(comp_id, "company ID")})
-        if comp_id
-        else None
-    )
-    if not company:
-        raise HTTPException(status_code=404, detail="Company not found")
-
+async def trigger_customer_call(customer_id: str, background_tasks: BackgroundTasks, user: dict = Depends(provider_user)):
+    customer = await owned_customer(customer_id, user)
+    company = await owned_company(customer["company_id"], user)
+    if not await claim(customer, ["PENDING", "FAILED", "NEEDS_REVIEW"]):
+        raise HTTPException(409, "Lead is busy, blocked or ineligible")
     background_tasks.add_task(trigger_single_call, customer, company)
-    return {"message": f"Outbound call initiated for {customer.get('name', 'Lead')}"}
+    return {"message": "Call queued"}
 
 
 async def trigger_single_call(customer: dict, company: dict):
-    customer_id = str(customer["_id"])
-    company_id = str(customer.get("company_id", ""))
+    pending = {"_id": customer["_id"], "status": "CALL_INITIATED", "last_vapi_call_id": None}
     async with VAPI_CALL_SEMAPHORE:
+        if not await db.customers.find_one(pending):
+            return
         try:
-            await db.customers.update_one(
-                {"_id": customer["_id"]},
-                {"$set": {"status": LeadStatus.CALL_INITIATED.value, "last_call_error": None}}
-            )
+            if await suppressed(customer):
+                raise ValueError("Suppressed number")
+            response = await trigger_outbound_call(customer, company)
+            if not response.get("id"):
+                raise RuntimeError("Missing call ID")
+            fields = {"last_vapi_call_id": str(response["id"])}
+        except ValueError:
+            fields = {"status": "FAILED", "last_call_error": "Check number, permissions and provider configuration"}
+        except Exception:
+            # A timeout does not prove the call was rejected. Do not redial automatically.
+            fields = {"status": "NEEDS_REVIEW", "last_call_error": "Verify call with provider before retry"}
+        result = await db.customers.update_one(pending, {"$set": fields})
+        if result.matched_count:
             await manager.broadcast({
-                "type": "lead_updated",
-                "customer_id": customer_id,
-                "status": LeadStatus.CALL_INITIATED.value,
-                "company_id": company_id,
+                "type": "lead_updated", "company_id": customer["company_id"],
+                "customer_id": str(customer["_id"]), "status": fields.get("status", "CALL_INITIATED"),
             })
-            call_res = await trigger_outbound_call(customer, company)
-            if isinstance(call_res, dict) and call_res.get("id"):
-                await db.customers.update_one(
-                    {"_id": customer["_id"]},
-                    {"$set": {"last_vapi_call_id": str(call_res["id"])}}
-                )
-        except Exception as e:
-            err_msg = str(e).strip()[:240] or "Outbound call failed"
-            print(f"Failed to trigger call for {customer.get('name', customer_id)}: {err_msg}")
-            await db.customers.update_one(
-                {"_id": customer["_id"]},
-                {"$set": {"status": LeadStatus.FAILED.value, "last_call_error": err_msg}}
-            )
-            await manager.broadcast({
-                "type": "lead_updated",
-                "customer_id": customer_id,
-                "status": LeadStatus.FAILED.value,
-                "company_id": company_id,
-            })
+
 
 @app.post("/api/webhooks/vapi")
 async def vapi_webhook(request: Request, background_tasks: BackgroundTasks):
+    token = os.getenv("VAPI_WEBHOOK_TOKEN", "")
+    if len(token) < 32 or not secrets.compare_digest(
+        request.headers.get("authorization", "").encode(), f"Bearer {token}".encode()
+    ):
+        raise HTTPException(401, "Invalid callback credentials")
     payload = await request.json()
     message = payload.get("message") or {}
     msg_type = message.get("type")
@@ -372,6 +349,14 @@ async def vapi_webhook(request: Request, background_tasks: BackgroundTasks):
         or {}
     )
     customer_id = metadata.get("customer_id")
+    call_id = call_data.get("id")
+    if not isinstance(call_id, str) or not call_id or not isinstance(customer_id, str) or not ObjectId.is_valid(customer_id):
+        raise HTTPException(400, "Missing call reference")
+    target = {"_id": ObjectId(customer_id), "last_vapi_call_id": call_id}
+    customer = await db.customers.find_one(target)
+    if not customer or customer["company_id"] != metadata.get("company_id"):
+        raise HTTPException(409, "Unmatched call")
+    company_id = customer["company_id"]
 
     if msg_type == "status-update" and message.get("status") == "ended" and customer_id:
         ended_reason = str(message.get("endedReason") or call_data.get("endedReason") or "").lower()
@@ -389,7 +374,7 @@ async def vapi_webhook(request: Request, background_tasks: BackgroundTasks):
             cust = await db.customers.find_one({"_id": ObjectId(customer_id)})
             if cust and cust.get("status") == LeadStatus.CALL_INITIATED.value:
                 await db.customers.update_one(
-                    {"_id": ObjectId(customer_id)},
+                    {**target, "status": "CALL_INITIATED"},
                     {
                         "$set": {
                             "status": LeadStatus.FAILED.value,
@@ -406,20 +391,19 @@ async def vapi_webhook(request: Request, background_tasks: BackgroundTasks):
         return JSONResponse({"status": "status_processed"})
 
     if msg_type == "end-of-call-report":
-        if not customer_id:
-            print("Webhook received but no customer_id found in metadata.")
-            return JSONResponse({"status": "ignored", "reason": "no customer_id"})
-
-        call_id = str(call_data.get("id") or "unknown")
-        if call_id != "unknown":
-            existing_log = await db.call_logs.find_one({"vapi_call_id": call_id})
-            if existing_log:
-                return JSONResponse({"status": "duplicate_ignored", "vapi_call_id": call_id})
-
-        transcript = message.get("transcript", "")
-        summary = message.get("summary", "")
-
         artifact = message.get("artifact") or {}
+        transcript = message.get("transcript") or artifact.get("transcript") or ""
+        summary = message.get("summary") or (message.get("analysis") or {}).get("summary") or ""
+        if not isinstance(transcript, str) or not isinstance(summary, str):
+            raise HTTPException(400, "Invalid call text")
+        prospect = _segment_transcript(transcript, summary)["prospect_text"]
+        if requests_no_contact(prospect):
+            await db.suppressions.update_one(
+                {"_id": suppression_key(customer)},
+                {"$setOnInsert": {"created_at": datetime.utcnow(), "source_call": call_id}},
+                upsert=True,
+            )
+            await db.customers.update_one(target, {"$set": {"do_not_call": True}})
         duration_seconds = message.get("durationSeconds") or call_data.get("durationSeconds")
         if duration_seconds is None and message.get("durationMinutes") is not None:
             try:
@@ -453,9 +437,12 @@ async def vapi_webhook(request: Request, background_tasks: BackgroundTasks):
         if cost is not None:
             log_doc["cost"] = cost
 
-        insert_res = await db.call_logs.insert_one(log_doc)
+        log_doc["company_id"] = company_id
+        try:
+            insert_res = await db.call_logs.insert_one(log_doc)
+        except DuplicateKeyError:
+            return JSONResponse({"status": "duplicate_ignored"})
         log_id_str = str(insert_res.inserted_id)
-        company_id_meta = str(metadata.get("company_id", "")) if metadata.get("company_id") else ""
 
         # Run LangGraph evaluation in background
         background_tasks.add_task(
@@ -464,7 +451,8 @@ async def vapi_webhook(request: Request, background_tasks: BackgroundTasks):
             transcript,
             summary,
             log_id_str,
-            company_id_meta,
+            company_id,
+            call_id,
         )
 
     return JSONResponse({"status": "success"})
@@ -475,6 +463,7 @@ async def run_agentic_evaluation(
     summary: str,
     target_log_id: Optional[str] = None,
     company_id: str = "",
+    current_call_id: str = "",
 ):
     """Run the 5-node forensic LangGraph pipeline for lead evaluation."""
     print(f"Running LangGraph evaluation for customer {customer_id}")
@@ -483,6 +472,7 @@ async def run_agentic_evaluation(
         "company_id": company_id,
         "target_log_id": target_log_id,
         "dry_run": False,
+        "current_call_id": current_call_id,
         "transcript": transcript,
         "summary": summary,
         "status_outcome": LeadStatus.NEEDS_REVIEW,
@@ -502,6 +492,8 @@ async def run_agentic_evaluation(
             f"source={final_state.get('evaluation_source', 'N/A')})"
         )
 
+        if not final_state.get("lead_updated"):
+            return final_state
         customer = (
             await db.customers.find_one({"_id": ObjectId(customer_id)})
             if ObjectId.is_valid(customer_id)
@@ -521,6 +513,7 @@ async def run_agentic_evaluation(
             notif_type = "info"
 
         await create_notification(
+            company_id,
             title="Lead Evaluated",
             message=f"Lead {customer_name} was evaluated as {status_val}.",
             notif_type=notif_type
@@ -538,17 +531,15 @@ async def run_agentic_evaluation(
 
     except Exception as e:
         print(f"Agent evaluation failed: {e}")
-        if ObjectId.is_valid(customer_id):
+        if current_call_id:
             await db.customers.update_one(
-                {"_id": ObjectId(customer_id)},
-                {"$set": {"status": LeadStatus.NEEDS_REVIEW.value}}
+                {"_id": ObjectId(customer_id), "last_vapi_call_id": current_call_id, "status": "CALL_INITIATED"},
+                {"$set": {"status": "NEEDS_REVIEW"}},
             )
-        # Broadcast failure update
-        await manager.broadcast({
-            "type": "lead_updated",
-            "customer_id": customer_id,
-            "status": LeadStatus.NEEDS_REVIEW.value
-        })
+            await db.call_logs.update_one(
+                {"_id": ObjectId(target_log_id), "outcome": "PENDING_EVALUATION"},
+                {"$set": {"outcome": "NEEDS_REVIEW", "reasoning": "Evaluation failed"}},
+            )
         return None
 
 
@@ -565,36 +556,11 @@ class LoginRequest(BaseModel):
     email: str
     password: str
 
-class ResetPasswordRequest(BaseModel):
-    email: str
-
-@app.post("/api/auth/reset-password")
-async def reset_password(req: ResetPasswordRequest):
-    raw_email = req.email.strip()
-    norm_email = raw_email.lower()
-    user = await db.users.find_one({"$or": [{"email": norm_email}, {"email": raw_email}]})
-    if not user:
-        raise HTTPException(status_code=404, detail="Email not found in our system")
-        
-    # Generate temporary password
-    alphabet = string.ascii_letters + string.digits
-    temp_password = ''.join(secrets.choice(alphabet) for i in range(8))
-    
-    # Update hash
-    new_hash = get_password_hash(temp_password)
-    await db.users.update_one(
-        {"_id": user["_id"]},
-        {"$set": {"password_hash": new_hash}}
-    )
-    
-    # In a real app we'd email this. For prototype we return it.
-    return {"message": "Password reset successful", "temporary_password": temp_password}
-
 @app.post("/api/auth/register")
 async def register(req: RegisterRequest):
     raw_email = req.email.strip()
     norm_email = raw_email.lower()
-    if not norm_email or not req.full_name.strip():
+    if "@" not in norm_email or not req.full_name.strip():
         raise HTTPException(status_code=400, detail="Full name and email are required")
 
     # Check if user exists (case-insensitive safe)
@@ -605,7 +571,7 @@ async def register(req: RegisterRequest):
     user_data = {
         "full_name": req.full_name.strip(),
         "email": norm_email,
-        "password_hash": get_password_hash(req.password),
+        "password_hash": await asyncio.to_thread(get_password_hash, req.password),
         "role": "Admin",
         "settings": {
             "email_alerts": False,
@@ -613,7 +579,10 @@ async def register(req: RegisterRequest):
             "dark_mode": False
         }
     }
-    result = await db.users.insert_one(user_data)
+    try:
+        result = await db.users.insert_one(user_data)
+    except DuplicateKeyError:
+        raise HTTPException(409, "Account already exists")
     
     # Generate token
     access_token = create_access_token(data={"sub": norm_email, "id": str(result.inserted_id)})
@@ -627,10 +596,10 @@ async def login(req: LoginRequest):
     if not user:
         raise HTTPException(status_code=401, detail="Invalid email or password")
     
-    if not verify_password(req.password, user["password_hash"]):
+    if not await asyncio.to_thread(verify_password, req.password, user["password_hash"]):
         raise HTTPException(status_code=401, detail="Invalid email or password")
         
-    access_token = create_access_token(data={"sub": user["email"], "id": str(user["_id"])})
+    access_token = create_access_token(data={"sub": user["email"], "id": str(user["_id"]), "version": user.get("session_version", 0)})
     return {
         "access_token": access_token, 
         "token_type": "bearer",
@@ -643,14 +612,10 @@ async def login(req: LoginRequest):
         }
     }
 
-from fastapi import Depends
 @app.get("/api/auth/me")
-async def get_me(token_payload: dict = Depends(decode_access_token)):
-    user_id = token_payload.get("id", "")
-    user = await db.users.find_one({"_id": _parse_object_id(user_id, "user ID")})
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-        
+async def get_me(token_payload: dict = Depends(current_user)):
+    user = token_payload
+
     return {
         "id": str(user["_id"]),
         "full_name": user["full_name"],
@@ -665,7 +630,7 @@ class SettingsRequest(BaseModel):
     dark_mode: bool
 
 @app.put("/api/auth/me/settings")
-async def update_settings(req: SettingsRequest, token_payload: dict = Depends(decode_access_token)):
+async def update_settings(req: SettingsRequest, token_payload: dict = Depends(current_user)):
     user_id = token_payload.get("id", "")
     await db.users.update_one(
         {"_id": _parse_object_id(user_id, "user ID")},
@@ -682,20 +647,20 @@ class PasswordUpdateRequest(BaseModel):
     new_password: str
 
 @app.put("/api/auth/me/password")
-async def update_password(req: PasswordUpdateRequest, token_payload: dict = Depends(decode_access_token)):
+async def update_password(req: PasswordUpdateRequest, token_payload: dict = Depends(current_user)):
     user_id = token_payload.get("id", "")
     user_obj_id = _parse_object_id(user_id, "user ID")
     user = await db.users.find_one({"_id": user_obj_id})
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
         
-    if not verify_password(req.current_password, user["password_hash"]):
+    if not await asyncio.to_thread(verify_password, req.current_password, user["password_hash"]):
         raise HTTPException(status_code=400, detail="Incorrect current password")
         
-    new_hash = get_password_hash(req.new_password)
+    new_hash = await asyncio.to_thread(get_password_hash, req.new_password)
     await db.users.update_one(
         {"_id": user_obj_id},
-        {"$set": {"password_hash": new_hash}}
+        {"$set": {"password_hash": new_hash}, "$inc": {"session_version": 1}}
     )
     return {"message": "Password updated successfully"}
 # ---------------------------------------------------------------------------
@@ -703,18 +668,15 @@ async def update_password(req: PasswordUpdateRequest, token_payload: dict = Depe
 # ---------------------------------------------------------------------------
 
 @app.get("/api/notifications")
-async def get_notifications(token_payload: dict = Depends(decode_access_token)):
-    # In a real app we'd filter by user_id. Here we'll just get all or mock filter if we have multiple users
-    # For now, let's fetch all notifications since there's typically only one main admin, 
-    # but we can filter by user_id if we have one.
+async def get_notifications(token_payload: dict = Depends(current_user)):
     user_id = token_payload.get("id")
-    notifs = await db.notifications.find({"user_id": user_id}).sort("created_at", -1).limit(50).to_list(50)
+    notifs = await db.notifications.find({"user_id": user_id, "company_id": {"$exists": True}}).sort("created_at", -1).limit(50).to_list(50)
     for n in notifs:
         n["_id"] = str(n["_id"])
     return {"notifications": notifs}
 
 @app.put("/api/notifications/read-all")
-async def mark_all_notifications_read(token_payload: dict = Depends(decode_access_token)):
+async def mark_all_notifications_read(token_payload: dict = Depends(current_user)):
     user_id = token_payload.get("id")
     await db.notifications.update_many(
         {"user_id": user_id, "is_read": False},
@@ -723,9 +685,9 @@ async def mark_all_notifications_read(token_payload: dict = Depends(decode_acces
     return {"message": "All notifications marked as read"}
 
 @app.put("/api/notifications/{notification_id}/read")
-async def mark_notification_read(notification_id: str, token_payload: dict = Depends(decode_access_token)):
+async def mark_notification_read(notification_id: str, token_payload: dict = Depends(current_user)):
     await db.notifications.update_one(
-        {"_id": _parse_object_id(notification_id, "notification ID")},
+        {"_id": _parse_object_id(notification_id, "notification ID"), "user_id": token_payload["id"]},
         {"$set": {"is_read": True}}
     )
     return {"message": "Notification marked as read"}
@@ -736,15 +698,25 @@ async def mark_notification_read(notification_id: str, token_payload: dict = Dep
 
 @app.websocket("/api/ws/leads")
 async def websocket_leads_endpoint(websocket: WebSocket):
-    await manager.connect(websocket)
+    await websocket.accept()
     try:
+        token = await asyncio.wait_for(websocket.receive_text(), 5)
+        claims = decode_access_token(HTTPAuthorizationCredentials(scheme="Bearer", credentials=token))
+        user = await current_user(claims)
+        manager.connections[websocket] = (user["id"], claims["exp"])
+        await websocket.send_text("ready")
         while True:
-            data = await websocket.receive_text()
+            data = await asyncio.wait_for(websocket.receive_text(), min(70, claims["exp"] - time.time()))
+            await current_user(claims)
             if data == "ping":
                 await websocket.send_text("pong")
     except WebSocketDisconnect:
-        manager.disconnect(websocket)
-        print("WebSocket disconnected")
+        pass
+    except (HTTPException, asyncio.TimeoutError):
+        await websocket.close(code=1008)
+    finally:
+        manager.connections.pop(websocket, None)
+
 
 # ---------------------------------------------------------------------------
 # Company Management Endpoints
@@ -754,8 +726,10 @@ class InstructionsRequest(BaseModel):
     instructions: str
 
 @app.put("/api/companies/{company_id}/instructions")
-async def update_company_instructions(company_id: str, req: InstructionsRequest):
+async def update_company_instructions(company_id: str, req: InstructionsRequest, company: dict = Depends(owned_company)):
     """Update the AI agent instructions for a specific company/tenant."""
+    if not req.instructions.strip():
+        raise HTTPException(400, "Agent instructions are required")
     result = await db.companies.update_one(
         {"_id": _parse_object_id(company_id, "company ID")},
         {"$set": {"instructions": req.instructions}}
@@ -765,15 +739,16 @@ async def update_company_instructions(company_id: str, req: InstructionsRequest)
     return {"message": "Instructions updated successfully"}
 
 @app.get("/api/customers/{company_id}/export")
-async def export_customers_csv(company_id: str):
+async def export_customers_csv(company_id: str, company: dict = Depends(owned_company)):
     """Export all customers for a company as a CSV file."""
     from fastapi.responses import StreamingResponse
     import io
     import csv
 
-    customers = await db.customers.find({"company_id": company_id}).to_list(500)
-    company = await db.companies.find_one({"_id": _parse_object_id(company_id, "company ID")})
-    company_name = company.get("name", "Company") if company else "Company"
+    def spreadsheet_text(value):
+        if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+            return "'" + value
+        return value
 
     output = io.StringIO()
     writer = csv.writer(output)
@@ -784,32 +759,26 @@ async def export_customers_csv(company_id: str):
         "Status",
         "Created At",
         "Sentiment",
-        "Confidence",
+        "Evidence Score",
         "Review Notes",
         "Sentiment Score",
         "Tone",
-        "Confidence Tier",
+        "Evidence Tier",
     ])
-    for c in customers:
-        writer.writerow([
-            c.get("name", ""),
-            c.get("phone_number", ""),
-            c.get("email", ""),
-            c.get("status", ""),
-            c.get("created_at", ""),
-            c.get("sentiment", ""),
-            c.get("confidence_score", ""),
-            c.get("review_notes", ""),
-            c.get("sentiment_score", ""),
-            c.get("tone_label", ""),
-            c.get("confidence_tier", ""),
-        ])
+    async def rows():
+        yield output.getvalue()
+        async for c in db.customers.find({"company_id": company_id}):
+            output.seek(0)
+            output.truncate()
+            writer.writerow([spreadsheet_text(c.get(key, "")) for key in (
+                "name", "phone_number", "email", "status", "created_at", "sentiment",
+                "confidence_score", "review_notes", "sentiment_score", "tone_label", "confidence_tier",
+            )])
+            yield output.getvalue()
 
-    output.seek(0)
     return StreamingResponse(
-        iter([output.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": f"attachment; filename={company_name.replace(' ', '_')}_leads.csv"}
+        rows(), media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={company_id}_leads.csv"},
     )
 
 # ---------------------------------------------------------------------------
@@ -817,7 +786,7 @@ async def export_customers_csv(company_id: str):
 # ---------------------------------------------------------------------------
 
 @app.get("/api/call-logs/{company_id}")
-async def get_call_logs(company_id: str):
+async def get_call_logs(company_id: str, company: dict = Depends(owned_company)):
     """Return all call logs for customers belonging to this company.
 
     Joins each call log with the customer record to include the customer's
@@ -826,7 +795,7 @@ async def get_call_logs(company_id: str):
     # First, find all customer IDs belonging to this company
     customers = await db.customers.find(
         {"company_id": company_id}
-    ).to_list(500)
+    ).to_list(None)
 
     if not customers:
         return {"call_logs": [], "total": 0}
@@ -870,7 +839,7 @@ class AgentSimulationRequest(BaseModel):
 
 
 @app.post("/api/call-logs/{log_id}/re-evaluate")
-async def re_evaluate_call_log(log_id: str):
+async def re_evaluate_call_log(log_id: str, user: dict = Depends(provider_user)):
     """Re-run the 5-node LangGraph sentiment & calibrated scoring pipeline on an existing call log."""
     obj_id = _parse_object_id(log_id, "call log ID")
     log = await db.call_logs.find_one({"_id": obj_id})
@@ -878,14 +847,9 @@ async def re_evaluate_call_log(log_id: str):
         raise HTTPException(status_code=404, detail="Call log not found")
 
     customer_id = str(log.get("customer_id", ""))
-    customer = (
-        await db.customers.find_one({"_id": ObjectId(customer_id)})
-        if ObjectId.is_valid(customer_id)
-        else None
-    )
-    company_id = str(customer.get("company_id", "")) if customer else ""
-
-    await run_agentic_evaluation(
+    customer = await owned_customer(customer_id, user)
+    company_id = customer["company_id"]
+    evaluation = await run_agentic_evaluation(
         customer_id=customer_id,
         transcript=log.get("transcript", ""),
         summary=log.get("summary", ""),
@@ -893,6 +857,8 @@ async def re_evaluate_call_log(log_id: str):
         company_id=company_id,
     )
 
+    if evaluation is None:
+        raise HTTPException(503, "Re-evaluation failed")
     updated = await db.call_logs.find_one({"_id": obj_id})
     if not updated:
         raise HTTPException(status_code=404, detail="Call log not found after re-evaluation")
@@ -906,11 +872,15 @@ async def re_evaluate_call_log(log_id: str):
 
 
 @app.post("/api/agent/simulate")
-async def simulate_langgraph_evaluation(req: AgentSimulationRequest):
+async def simulate_langgraph_evaluation(req: AgentSimulationRequest, user: dict = Depends(current_user)):
     """Dry-run the 5-node LangGraph pipeline against any prompt/transcript without mutating CRM state."""
     if not req.transcript or not req.transcript.strip():
         raise HTTPException(status_code=400, detail="transcript is required")
 
+    if os.getenv("OPENAI_API_KEY") or os.getenv("GROQ_API_KEY"):
+        await provider_user(user)
+    if req.company_id:
+        await owned_company(req.company_id, user)
     company_name = (req.company_name or "").strip()
     instructions = (req.system_instructions or "").strip()
     if req.company_id and ObjectId.is_valid(req.company_id) and not instructions:
@@ -958,7 +928,7 @@ async def simulate_langgraph_evaluation(req: AgentSimulationRequest):
 
 
 @app.get("/api/analytics/{company_id}")
-async def get_analytics(company_id: str):
+async def get_analytics(company_id: str, company: dict = Depends(owned_company)):
     """Return aggregate analytics for a given company.
 
     Metrics:
@@ -971,8 +941,8 @@ async def get_analytics(company_id: str):
         - conversion_rate: qualified / total_leads (percentage)
     """
     customers = await db.customers.find(
-        {"company_id": company_id}
-    ).to_list(500)
+        {"company_id": company_id}, {"status": 1, "confidence_score": 1, "sentiment": 1, "sentiment_score": 1}
+    ).to_list(None)
 
     total_leads = len(customers)
 

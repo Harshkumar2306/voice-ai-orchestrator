@@ -165,7 +165,7 @@ const AgentsConfig = ({
 
             <div className="flex flex-wrap items-center gap-2">
               {/* Industry Presets */}
-              <div className="flex items-center gap-1.5 overflow-x-auto">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-semibold v-text-muted uppercase tracking-wider shrink-0 mr-0.5">
                   Presets:
                 </span>
@@ -289,7 +289,7 @@ const AgentsConfig = ({
               </span>
             </div>
             <p className="text-xs v-text-muted mb-3.5 max-w-2xl">
-              Autonomous 5-node forensic pipeline combining turn segmentation, prospect-isolated sentiment polarity, rubric evaluation, calibrated confidence breakdown, and a 0.60 HITL safety gate.
+              Autonomous 5-node forensic pipeline combining turn segmentation, prospect-isolated sentiment polarity, rubric evaluation, evidence score breakdown, and a 0.60 HITL safety gate.
             </p>
             <PipelineVisualizer
               companyId={selectedCompanyId}

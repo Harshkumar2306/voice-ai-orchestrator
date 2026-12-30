@@ -48,7 +48,7 @@ const NODES = [
     step: '03',
     title: 'Rubric Evaluator',
     shortDesc: 'Scores against tenant instructions & calibrates 4 confidence factors.',
-    tag: 'Calibrated',
+    tag: 'Evidence',
     icon: Brain,
     iconBg: 'bg-indigo-600',
     accentBorder: 'border-indigo-500/40 ring-2 ring-indigo-500/20',
@@ -75,14 +75,14 @@ const NODES = [
     id: 'persist',
     step: '05',
     title: 'State & Live Sync',
-    shortDesc: 'Writes scores, breakdown, insights & trace atomically to CRM.',
+    shortDesc: 'Writes scores, breakdown, insights & trace to CRM.',
     tag: 'Auto-Sync',
     icon: Database,
     iconBg: 'bg-emerald-600',
     accentBorder: 'border-emerald-500/40 ring-2 ring-emerald-500/20',
     specTitle: 'state_update_node + manager.broadcast',
     specSummary:
-      'Atomically persists status, calibrated breakdown, sentiment polarity, extracted insights, and node execution trace to customers and call_logs.',
+      'Records status, evidence breakdown, sentiment polarity, extracted insights, and node execution trace to customers and call_logs.',
     stack: 'MongoDB Motor Async + FastAPI /api/ws/leads WebSocket',
   },
 ];
@@ -215,7 +215,7 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
                 Live LangGraph Dry-Run Simulator
               </h4>
               <p className="text-[11px] v-text-muted">
-                Tests your active workspace prompt &amp; transcript through all 5 nodes without mutating leads.
+                Tests your active workspace prompt &amp; transcript through the evaluation graph without mutating leads.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -238,7 +238,7 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
           <textarea
             rows={4}
             value={sampleTranscript}
-            onChange={(e) => setSampleTranscript(e.target.value)}
+            onChange={(e) => { setSampleTranscript(e.target.value); setSimResult(null); }}
             placeholder="Paste sample AI: / User: transcript..."
             className="w-full p-3 text-xs font-mono v-code-box rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/25 resize-y"
           />
@@ -312,11 +312,11 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
 
                 <div className="v-surface-muted rounded-xl p-3">
                   <p className="text-[10px] font-semibold uppercase tracking-wider v-text-muted">
-                    Calibrated Confidence
+                    Evidence score
                   </p>
                   <div className="flex items-center justify-between mt-1">
                     <span className="text-sm font-semibold v-text-primary tabular-nums">
-                      {Math.round((simResult.confidence_score || 0) * 100)}%
+                      {simResult.confidence_score == null ? 'No score' : Math.round(simResult.confidence_score * 100) + '%'}
                     </span>
                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full v-surface-elevated v-text-secondary">
                       {simResult.confidence_tier}
