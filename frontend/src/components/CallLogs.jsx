@@ -365,6 +365,12 @@ const CallLogs = ({
           </div>
         )}
 
+        {log.extracted_insights?.evidence_quote && (
+          <blockquote className="my-2 border-l-2 border-teal-500 pl-3 text-xs v-text-secondary break-words">
+            <span className="block font-semibold mb-1">Customer quote</span>
+            “{log.extracted_insights.evidence_quote}”
+          </blockquote>
+        )}
         {/* Extracted CRM Signals & Action */}
         {log.extracted_insights &&
           (log.extracted_insights.buying_signals?.length > 0 ||

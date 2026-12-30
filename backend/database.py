@@ -27,6 +27,9 @@ async def ensure_indexes():
     # Fail startup if uniqueness cannot be enforced. Prepare legacy data first.
     await db.companies.create_index("owner_id")
     await db.customers.create_index([("company_id", 1), ("status", 1)])
+    await db.customers.create_index([("company_id", 1), ("phone_number", 1)], unique=True)
+    await db.customers.create_index([("status", 1), ("claimed_at", 1)])
+    await db.attempts.create_index("customer_id")
     await db.call_logs.create_index([("customer_id", 1), ("_id", -1)])
     await db.call_logs.create_index("vapi_call_id", unique=True)
     await db.users.create_index("email", unique=True)

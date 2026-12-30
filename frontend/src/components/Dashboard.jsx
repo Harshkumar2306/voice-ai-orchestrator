@@ -1,3 +1,4 @@
+import CampaignReview, { PermissionPanel } from './CampaignReview';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -202,6 +203,8 @@ const Dashboard = ({
   const [customers, setCustomers] = useState([]);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [audience, setAudience] = useState(null);
+  const [leadError, setLeadError] = useState('');
   const [triggering, setTriggering] = useState(false);
   const [error, setError] = useState('');
   const [campaignNotice, setCampaignNotice] = useState('');
@@ -417,14 +420,14 @@ const Dashboard = ({
     setIsMuted(nextMuted);
   };
 
-  const handleTriggerCampaign = async () => {
-    if (!selectedCompanyId) return;
-    if (!window.confirm(`Queue up to 500 eligible pending leads for real phone calls in ${selectedCompany?.name}? Search filters do not limit the campaign. Confirm consent and calling hours first.`)) return;
+  const handleTriggerCampaign = async (contactIds) => {
+    setAudience(null);
+    if (!selectedCompanyId || !contactIds.length || triggering) return;
     setTriggering(true);
     setError('');
     setCampaignNotice('');
     try {
-      const res = await triggerCampaign(selectedCompanyId);
+      const res = await triggerCampaign(selectedCompanyId, contactIds);
       const count = res?.triggered_count;
       setCampaignNotice(
         count
@@ -514,12 +517,14 @@ const Dashboard = ({
     setSelectedLead(customer);
     setResolutionNote(customer.review_notes || '');
     setStatusFeedback('');
+    setLeadError('');
   };
 
   const handleStatusChange = async (newStatus) => {
     if (!selectedLead) return;
     setUpdatingStatus(true);
     setStatusFeedback('');
+    setLeadError('');
     try {
       await updateCustomerStatus(
         selectedLead._id,
@@ -535,17 +540,18 @@ const Dashboard = ({
       await fetchAnalytics(selectedCompanyId);
       setStatusFeedback(`Updated status to ${newStatus}`);
       setTimeout(() => setStatusFeedback(''), 2500);
-    } catch {
-      setError('Failed to update lead status');
+    } catch (err) {
+      setLeadError(err.response?.data?.detail || 'Failed to update lead status');
     } finally {
       setUpdatingStatus(false);
     }
   };
 
   const handleDialSingleLead = async (lead) => {
-    if (!lead?._id || !window.confirm(`Place a real phone call to ${lead.phone_number}? Confirm permission to call first.`)) return;
+    if (!lead?._id || !window.confirm(`Place a real phone call to ${lead.phone_number}? Confirm permission and local calling hours first.`)) return;
     setUpdatingStatus(true);
     setStatusFeedback('');
+    setLeadError('');
     try {
       await callSingleCustomer(lead._id);
       setSelectedLead((prev) =>
@@ -556,7 +562,7 @@ const Dashboard = ({
       await fetchCustomers(selectedCompanyId);
       await fetchAnalytics(selectedCompanyId);
     } catch (err) {
-      setError(err.response?.data?.detail || 'Failed to trigger outbound call for lead');
+      setLeadError(err.response?.data?.detail || 'Failed to trigger outbound call for lead');
     } finally {
       setUpdatingStatus(false);
     }
@@ -600,6 +606,7 @@ const Dashboard = ({
     })
     .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
 
+  const pendingResults = filteredCustomers.filter(c => c.status === 'PENDING');
   const pendingCount = customers.filter((c) => c.status === 'PENDING').length;
   const callingCount = customers.filter((c) => c.status === 'CALL_INITIATED').length;
   const qualifiedCount = customers.filter((c) => c.status === 'QUALIFIED').length;
@@ -688,6 +695,14 @@ const Dashboard = ({
         </div>
       </div>
 
+      {!selectedCompanyId && (
+        <section className="v-surface rounded-2xl p-8 text-center space-y-2">
+          <Building2 className="mx-auto text-blue-600" />
+          <h3 className="font-semibold text-lg">Create your first workspace</h3>
+          <p className="text-sm v-text-secondary">Choose New in the workspace menu, then add your agent instructions and contacts.</p>
+        </section>
+      )}
+
       {/* Live WebRTC Audio Call HUD */}
       {(webCallState === 'connecting' || webCallState === 'active') && activeWebCustomer && (
         <div className="rounded-2xl bg-gradient-to-r from-slate-950 via-blue-950 to-slate-900 text-white p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 border border-cyan-500/30 shadow-lg shadow-blue-950/25 shrink-0 animate-fade-in">
@@ -747,6 +762,7 @@ const Dashboard = ({
         </div>
       )}
 
+      {analytics?.total_leads > totalCount && <p className="text-xs v-text-secondary">Search and campaigns cover the latest {totalCount} contacts. Export CSV for the full directory.</p>}
       {/* Feedback & Errors */}
       {error && (
         <div className="bg-rose-500/10 border border-rose-500/25 text-rose-500 p-3 rounded-xl flex items-center justify-between gap-3 animate-fade-in shrink-0">
@@ -932,7 +948,7 @@ const Dashboard = ({
                   Lead Directory
                 </h3>
                 <p className="text-[11px] v-text-muted tabular-nums">
-                  Showing {filteredCustomers.length} of {totalCount} prospects
+                  Showing {filteredCustomers.length} of {analytics?.total_leads ?? totalCount} prospects
                 </p>
               </div>
             </div>
@@ -990,15 +1006,15 @@ const Dashboard = ({
                 </button>
 
                 <button
-                  onClick={handleTriggerCampaign}
-                  disabled={triggering || pendingCount === 0}
+                  onClick={() => setAudience(pendingResults)}
+                  disabled={triggering || !pendingResults.length}
                   className={`flex-1 min-w-fit sm:flex-none whitespace-nowrap relative overflow-hidden flex items-center justify-center gap-1.5 px-2.5 sm:px-4 h-9 sm:h-10 rounded-xl font-semibold text-xs sm:text-sm transition-all group ${
-                    triggering || pendingCount === 0
+                    triggering || !pendingResults.length
                       ? 'v-surface-muted v-text-muted opacity-60 cursor-not-allowed'
                       : 'bg-gradient-to-r from-blue-600 via-cyan-600 to-teal-500 text-white hover:shadow-md hover:shadow-blue-500/20 active:scale-95'
                   }`}
                 >
-                  {!triggering && pendingCount > 0 && (
+                  {!triggering && pendingResults.length > 0 && (
                     <div className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/25 to-transparent group-hover:animate-[shimmer_1.5s_infinite]" />
                   )}
                   {triggering ? (
@@ -1006,7 +1022,7 @@ const Dashboard = ({
                   ) : (
                     <PhoneForwarded className="w-4 h-4 shrink-0" />
                   )}
-                  <span>{triggering ? 'Dialing...' : `Launch (${pendingCount})`}</span>
+                  <span>{triggering ? 'Queueing…' : 'Review calls'}</span>
                 </button>
               </div>
             </div>
@@ -1321,6 +1337,9 @@ const Dashboard = ({
         </div>
       )}
 
+      {audience && <CampaignReview pending={audience} company={selectedCompany?.name}
+        onCancel={() => setAudience(null)} onLaunch={handleTriggerCampaign} />}
+
       {/* Lead Inspector Modal */}
       {selectedLead &&
         createPortal(
@@ -1359,6 +1378,7 @@ const Dashboard = ({
                 </div>
               </div>
 
+              {leadError && <p role="alert" className="text-rose-600 text-xs mb-3">{leadError}</p>}
               {selectedLead.do_not_call && <p role="status" className="text-rose-600 p-3 font-semibold">Do not call · Contact blocked</p>}
               {statusFeedback && (
                 <div className="mb-3 p-2.5 bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 text-xs font-semibold rounded-xl flex items-center gap-2 shrink-0">
@@ -1393,6 +1413,8 @@ const Dashboard = ({
                   </div>
                 )}
 
+                <PermissionPanel contact={selectedLead} key={selectedLead._id}
+                  onRefresh={() => fetchCustomers(selectedCompanyId)} />
                 {/* LangGraph AI Card */}
                 {(selectedLead.confidence_score != null ||
                   selectedLead.sentiment ||
@@ -1502,6 +1524,12 @@ const Dashboard = ({
                       </div>
                     )}
 
+                    {selectedLead.extracted_insights?.evidence_quote && (
+                      <blockquote className="my-2 border-l-2 border-teal-500 pl-3 text-xs v-text-secondary break-words">
+                        <span className="block font-semibold mb-1">Customer quote</span>
+                        “{selectedLead.extracted_insights.evidence_quote}”
+                      </blockquote>
+                    )}
                     {selectedLead.ai_reasoning && (
                       <p className="text-xs v-text-secondary">{selectedLead.ai_reasoning}</p>
                     )}
@@ -1533,7 +1561,7 @@ const Dashboard = ({
                       <ArrowUpRight className="w-3.5 h-3.5" />
                     </button>
                   )}
-                  {!selectedLead.do_not_call && ['PENDING', 'FAILED', 'NEEDS_REVIEW'].includes(selectedLead.status) && (
+                  {selectedLead.call_permission && !selectedLead.do_not_call && ['PENDING', 'FAILED', 'NEEDS_REVIEW'].includes(selectedLead.status) && (
                     <button
                       type="button"
                       disabled={updatingStatus}

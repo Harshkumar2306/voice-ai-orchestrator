@@ -23,6 +23,9 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const config = error.config;
+    if (Array.isArray(error.response?.data?.detail)) {
+      error.response.data.detail = error.response.data.detail.map(item => item.msg).join(' · ');
+    }
     if (!config || axios.isCancel(error) || !['get', 'head'].includes(config.method)) {
       return Promise.reject(error);
     }
@@ -88,8 +91,13 @@ export const getCustomers = async (companyId) => {
   return response.data;
 };
 
-export const triggerCampaign = async (companyId) => {
-  const response = await api.post('/campaign/trigger', { company_id: companyId });
+export const setCallPermission = async (customerId, permitted, reference) => {
+  const response = await api.put(`/customers/${customerId}/call-permission`, { permitted, reference });
+  return response.data;
+};
+
+export const triggerCampaign = async (companyId, customerIds) => {
+  const response = await api.post('/campaign/trigger', { company_id: companyId, customer_ids: customerIds });
   return response.data;
 };
 

@@ -31,7 +31,8 @@ def test_offline(case):
 ])
 def test_model(label, confidence, expected):
     llm = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(content=json.dumps(
-        dict(status=label, confidence_score=confidence, sentiment="POSITIVE", reasoning="Buyer gave a timeline.")
+        dict(status=label, confidence_score=confidence, evidence_quote="buy a house in 2 months",
+             sentiment="POSITIVE", reasoning="Buyer gave a timeline.")
     ))))
     with patch.object(agent, "_get_llm", return_value=(llm, "mock")):
         result = asyncio.run(agent.app_graph.ainvoke(dict(
@@ -92,7 +93,7 @@ def test_session(lab):
     with c.websocket_connect("/api/ws/leads") as ws:
         ws.send_text(owner["Authorization"][7:])
         assert ws.receive_text() == "ready"
-        c.post("/api/customers", headers=owner, json=lab[-1])
+        assert c.post("/api/customers", headers=owner, json={**lab[-1], "phone_number": "+12025550112"}).status_code == 200
         assert ws.receive_json()["company_id"] == cid
     with pytest.raises(WebSocketDisconnect):
         with c.websocket_connect("/api/ws/leads") as ws:
@@ -108,6 +109,8 @@ def test_contact_policy(lab):
     c, db, owner, other, cid, lead, payload = lab
     asyncio.run(db.users.update_many({}, {"$set": {"provider_access": True}}))
     path = f"/api/customers/{lead}/call"
+    assert c.post(path, headers=owner).status_code == 409
+    grant(c, owner, lead)
     with patch.object(main, "trigger_outbound_call", AsyncMock(return_value={"id": "local"})) as dial:
         assert c.post(path, headers=other).status_code == 404
         assert c.post(path, headers=owner).status_code == 200
@@ -126,12 +129,13 @@ def test_contact_policy(lab):
         assert c.patch(f"/api/customers/{lead}/status", headers=owner, json={"status":"PENDING"}).status_code == 409
         assert c.delete("/api/customers/"+lead, headers=owner).status_code == 200
         assert c.post("/api/customers", headers=owner, json=payload).status_code == 409
-        assert c.post("/api/campaign/trigger", headers=owner, json={"company_id":cid}).json()["triggered_count"] == 0
+        assert c.post("/api/campaign/trigger", headers=owner, json={"company_id":cid, "customer_ids":[lead]}).json()["triggered_count"] == 0
         dial.assert_awaited_once()
 
 
 def test_racing_claims_and_human_review(lab):
     c, db, owner, other, cid, lead, payload = lab
+    grant(c, owner, lead)
     async def race():
         customer = await db.customers.find_one({})
         return await asyncio.gather(*(main.claim(customer, ["PENDING"]) for _ in range(2)))
@@ -145,3 +149,88 @@ def test_racing_claims_and_human_review(lab):
     current = asyncio.run(db.customers.find_one({}))
     assert current["review_notes"] == "Confirmed by Jane"
     assert current["status"] == "QUALIFIED"
+
+def grant(c, owner, lead):
+    response = c.put(f"/api/customers/{lead}/call-permission", headers=owner,
+                     json={"reference": "Example consent receipt", "permitted": True})
+    assert response.status_code == 200, response.text
+
+
+def test_exact_audience_and_denied_permissions(lab):
+    c, db, owner, other, cid, lead, payload = lab
+    asyncio.run(db.users.update_many({}, {"$set": {"provider_access": True}}))
+    assert c.post("/api/customers", headers=owner, json={**payload, "phone_number": "+12025550100"}).status_code == 409
+    another = c.post("/api/customers", headers=owner, json={**payload, "phone_number": "+12025550101"}).json()["_id"]
+    url = f"/api/customers/{lead}/call-permission"
+    assert c.put(url, headers=other, json={"reference":"r", "permitted":True}).status_code == 404
+    grant(c, owner, lead)
+    grant(c, owner, another)
+    assert c.put(url, headers=owner, json={"reference":"", "permitted":False}).status_code == 200
+    assert c.put(url, headers=owner, json={"reference":"r", "permitted":True}).status_code == 409
+    with patch.object(main, "trigger_outbound_call", AsyncMock(return_value={"id":"x"})) as dial:
+        url = "/api/campaign/trigger"
+        assert c.post(url, headers=owner, json={"company_id":cid}).status_code == 422
+        res = c.post(url, headers=owner, json={"company_id":cid, "customer_ids":[lead]})
+        assert res.json()["triggered_count"] == 0
+        dial.assert_not_awaited()
+        res = c.post(url, headers=owner, json={"company_id":cid, "customer_ids":[another,another]})
+        assert res.json()["triggered_count"] == 1
+        dial.assert_awaited_once()
+
+
+def test_early_callback_and_late_opt_out(lab):
+    c, db, owner, _, cid, lead, _ = lab
+    grant(c, owner, lead)
+    customer = asyncio.run(db.customers.find_one({}))
+    assert asyncio.run(main.claim(customer, ["PENDING"]))
+    attempt = customer["attempt_id"]
+    asyncio.run(db.attempts.insert_one({"_id":attempt, "company_id":cid, "customer_id":lead,
+                                       "instructions":"Initial rubric", "company_name":"Example"}))
+    headers = {"Authorization":"Bearer " + os.environ["VAPI_WEBHOOK_TOKEN"]}
+    metadata = {"attempt_id":attempt, "customer_id":lead, "company_id":cid}
+    def report(call_id, kind, text=""):
+        return c.post("/api/webhooks/vapi", json={"message":{"type":kind, "call":{"id":call_id,
+                      "metadata":metadata}, "transcript":text}}, headers=headers)
+    assert report("early", "status-update").status_code == 200
+    assert asyncio.run(db.customers.find_one({}))["last_vapi_call_id"] == "early"
+    assert report("different", "status-update").status_code == 409
+    asyncio.run(db.customers.update_one({}, {"$set":{"attempt_id":"next","last_vapi_call_id":"new"}}))
+    assert report("early", "end-of-call-report", "User: Stop calling.").status_code == 200
+    current = asyncio.run(db.customers.find_one({}))
+    assert current["last_vapi_call_id"] == "new" and current["status"] == "CALL_INITIATED"
+    assert current["do_not_call"] and "call_permission" not in current
+
+
+def test_expired_claim_requires_review_without_redial(lab):
+    from datetime import datetime, timedelta, timezone
+    _, db, *_ = lab
+    stale = datetime.now(timezone.utc) - timedelta(hours=2)
+    asyncio.run(db.customers.update_many({}, {"$set":{"status":"CALL_INITIATED", "claimed_at":stale}}))
+    with patch.object(main, "trigger_outbound_call", AsyncMock()) as dial:
+        asyncio.run(main.reconcile_stale_work())
+        dial.assert_not_awaited()
+    assert asyncio.run(db.customers.find_one({}))["status"] == "NEEDS_REVIEW"
+
+@pytest.mark.parametrize("quote", ["", "Yes", "I want to buy a house", "not buying yet"])
+def test_ungrounded_model_decision_goes_to_review(quote):
+    # The only buying statement belongs to the AI. The last example spans two turns.
+    llm = SimpleNamespace(ainvoke=AsyncMock(return_value=SimpleNamespace(content=json.dumps(
+        dict(status="QUALIFIED", confidence_score=.99, evidence_quote=quote,
+             sentiment="POSITIVE", reasoning="Model claims there is interest.")
+    ))))
+    with patch.object(agent, "_get_llm", return_value=(llm, "mock")):
+        result = asyncio.run(agent.app_graph.ainvoke(dict(
+            transcript="AI: I want to buy a house.\nUser: I am not buying\nAI: OK\nUser: yet I can speak.",
+            company_instructions="Confirm purchase", dry_run=True,
+        )))
+    assert result["status_outcome"] == R
+    assert "verified customer quotation" in result["reasoning"]
+
+
+def test_database_id_schema():
+    from bson import ObjectId
+    from models import Company
+    key = ObjectId()
+    record = Company.model_validate({"_id":key, "name":"Sample", "instructions":"Test"})
+    assert record.model_dump(mode="json", by_alias=True)["_id"] == str(key)
+    assert "_id" in Company.model_json_schema()["properties"]

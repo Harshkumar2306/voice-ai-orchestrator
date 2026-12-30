@@ -1,14 +1,14 @@
 fastapi
-uvicorn
+uvicorn[standard]
 motor
 langgraph
 langchain-openai
 langchain-core
-pydantic
+pydantic>=2.10,<3
 pydantic-settings
 httpx
 python-dotenv
 langchain-groq
-passlib[bcrypt]
+bcrypt
 pyjwt
 mongomock-motor

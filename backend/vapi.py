@@ -70,6 +70,7 @@ async def trigger_outbound_call(customer: dict, company: dict) -> dict:
             "server": {"url": f"{PUBLIC_URL}/api/webhooks/vapi", "credentialId": credential},
             "serverMessages": ["end-of-call-report", "status-update"],
             "metadata": {
+                "attempt_id": customer["attempt_id"],
                 "customer_id": str(customer["_id"]),
                 "company_id": str(company["_id"]),
             },

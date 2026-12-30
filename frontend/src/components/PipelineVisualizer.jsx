@@ -360,6 +360,12 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
                   Reasoning &amp; Next Step
                 </span>
                 {simResult.reasoning}
+                {simResult.extracted_insights?.evidence_quote && (
+                  <blockquote className="my-2 border-l-2 border-teal-500 pl-3 text-xs v-text-secondary break-words">
+                    <span className="block font-semibold mb-1">Customer quote</span>
+                    “{simResult.extracted_insights.evidence_quote}”
+                  </blockquote>
+                )}
                 {simResult.extracted_insights?.recommended_next_action && (
                   <p className="text-[11px] v-text-secondary mt-1.5 pt-1.5 border-t border-indigo-500/15">
                     Recommended: {simResult.extracted_insights.recommended_next_action}

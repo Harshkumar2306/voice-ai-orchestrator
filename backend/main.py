@@ -11,18 +11,18 @@ from models import LeadStatus, CustomerCreate
 from vapi import trigger_outbound_call, normalize_phone
 from agent import app_graph, requests_no_contact, _segment_transcript
 from auth import get_password_hash, verify_password, create_access_token, decode_access_token
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import asyncio
 import secrets
 import time
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, BulkWriteError
 from access import current_user, provider_user, owned_company, owned_customer, object_id as _parse_object_id
 import os
 from typing import Optional, List
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 VAPI_CALL_SEMAPHORE = asyncio.Semaphore(5)
 
@@ -57,14 +57,20 @@ async def create_notification(company_id: str, title: str, message: str, notif_t
         await db.notifications.insert_one({
             "user_id": company["owner_id"], "company_id": company_id,
             "title": title, "message": message, "type": notif_type,
-            "is_read": False, "created_at": datetime.utcnow().isoformat() + "Z",
+            "is_read": False, "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         })
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await ensure_indexes()
-    yield
+    await reconcile_stale_work()
+    worker = asyncio.create_task(periodic_recovery())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
 
 
 app = FastAPI(title="Voice AI Orchestrator API", lifespan=lifespan)
@@ -116,7 +122,7 @@ async def create_company(req: CompanyCreate, user: dict = Depends(current_user))
         "owner_id": user["id"],
         "name": name,
         "instructions": instructions,
-        "created_at": datetime.utcnow(),
+        "created_at": datetime.now(timezone.utc),
     }
     result = await db.companies.insert_one(doc)
     doc["_id"] = str(result.inserted_id)
@@ -124,7 +130,7 @@ async def create_company(req: CompanyCreate, user: dict = Depends(current_user))
 
 @app.get("/api/customers/{company_id}")
 async def get_customers(company_id: str, company: dict = Depends(owned_company)):
-    customers = await db.customers.find({"company_id": company_id}).to_list(1000)
+    customers = await db.customers.find({"company_id": company_id}, {"attempt_id": 0}).sort("_id", -1).to_list(1000)
     for c in customers:
         c["_id"] = str(c["_id"])
     return {"customers": customers}
@@ -146,9 +152,12 @@ async def add_customer(req: CustomerCreate, user: dict = Depends(current_user)):
         "email": req.email.strip() if req.email else None,
         "phone_number": phone,
         "status": LeadStatus.PENDING.value,
-        "created_at": datetime.utcnow()
+        "created_at": datetime.now(timezone.utc)
     }
-    result = await db.customers.insert_one(new_customer)
+    try:
+        result = await db.customers.insert_one(new_customer)
+    except DuplicateKeyError:
+        raise HTTPException(409, "This phone number already belongs to a workspace contact")
     new_customer["_id"] = str(result.inserted_id)
     await manager.broadcast({
         "type": "lead_updated",
@@ -165,7 +174,7 @@ async def add_customers_bulk(req: BulkCustomersCreate, user: dict = Depends(curr
     if len(req.customers) > 500:
         raise HTTPException(400, "Import at most 500 contacts at a time")
 
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     docs = []
     for item in req.customers:
         name = item.name.strip()
@@ -189,7 +198,16 @@ async def add_customers_bulk(req: BulkCustomersCreate, user: dict = Depends(curr
     if not docs:
         raise HTTPException(status_code=400, detail="No valid customer rows provided")
 
-    result = await db.customers.insert_many(docs)
+    phones = [item["phone_number"] for item in docs]
+    if len(set(phones)) != len(phones) or await db.customers.find_one(
+        {"company_id": req.company_id, "phone_number": {"$in": phones}}
+    ):
+        raise HTTPException(409, "Duplicate phone number in the file or workspace. No rows added.")
+    try:
+        result = await db.customers.insert_many(docs)
+    except BulkWriteError as exc:
+        count = exc.details.get("nInserted", 0)
+        raise HTTPException(409, f"Import interrupted after {count} rows. Refresh before retrying.")
     for doc, inserted_id in zip(docs, result.inserted_ids):
         doc["_id"] = str(inserted_id)
 
@@ -244,7 +262,8 @@ async def delete_customer(customer_id: str, customer: dict = Depends(owned_custo
     deleted = await db.customers.delete_one({"_id": obj_id, "status": customer["status"]})
     if not deleted.deleted_count:
         raise HTTPException(409, "Lead has changed, refresh before deleting")
-    await db.call_logs.delete_many({"customer_id": customer_id})
+    await db.call_logs.delete_many({"customer_id": str(obj_id)})
+    await db.attempts.delete_many({"customer_id": str(obj_id)})
 
     # Broadcast removal via WebSockets
     await manager.broadcast({
@@ -269,30 +288,98 @@ async def suppressed(customer):
 
 
 async def claim(customer, statuses):
-    if await suppressed(customer):
+    if not customer.get("call_permission") or customer.get("do_not_call") or await suppressed(customer):
         return False
+    attempt_id = secrets.token_urlsafe(24)
     result = await db.customers.update_one(
-        {"_id": customer["_id"], "status": {"$in": statuses}},
-        {"$set": {"status": "CALL_INITIATED", "last_call_error": None, "last_vapi_call_id": None}},
+        {"_id": customer["_id"], "status": {"$in": statuses}, "do_not_call": {"$ne": True},
+         "call_permission": customer["call_permission"], "phone_number": customer["phone_number"]},
+        {"$set": {"status": "CALL_INITIATED", "last_call_error": None, "last_vapi_call_id": None,
+                  "attempt_id": attempt_id, "claimed_at": datetime.now(timezone.utc)}},
     )
-    return bool(result.modified_count)
+    if result.modified_count:
+        customer["attempt_id"] = attempt_id
+        return True
+    return False
+
+
+async def reconcile_stale_work():
+    # A lost acknowledgement is not proof that a call was never placed.
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
+    await db.customers.update_many(
+        {"status": "CALL_INITIATED", "claimed_at": {"$lt": cutoff}},
+        {"$set": {"status": "NEEDS_REVIEW", "last_call_error": "Call timed out. Check provider before retry."}},
+    )
+    await db.call_logs.update_many(
+        {"outcome": "PENDING_EVALUATION", "created_at": {"$lt": cutoff.isoformat().replace("+00:00", "Z")}},
+        {"$set": {"outcome": "NEEDS_REVIEW", "reasoning": "Evaluation interrupted. Inspect the recording."}},
+    )
+
+
+async def periodic_recovery():
+    while True:
+        await asyncio.sleep(300)
+        try:
+            await reconcile_stale_work()
+        except Exception as exc:
+            print(f"Recovery failed: {type(exc).__name__}")
+
+
+class CallPermission(BaseModel):
+    reference: str = Field(max_length=160)
+    permitted: bool
+
+
+async def block_number(customer, source):
+    await db.suppressions.update_one(
+        {"_id": suppression_key(customer)},
+        {"$setOnInsert": {"created_at": datetime.now(timezone.utc), "source": source}},
+        upsert=True,
+    )
+    await db.customers.update_many(
+        {"company_id": customer["company_id"], "phone_number": customer["phone_number"]},
+        {"$set": {"do_not_call": True}, "$unset": {"call_permission": ""}},
+    )
+
+
+@app.put("/api/customers/{customer_id}/call-permission")
+async def record_permission(customer_id: str, req: CallPermission,
+                            customer: dict = Depends(owned_customer), user: dict = Depends(current_user)):
+    if not req.permitted:
+        await block_number(customer, "operator:" + user["id"])
+    else:
+        reference = req.reference.strip()
+        if not reference:
+            raise HTTPException(400, "A consent record reference is required")
+        if await suppressed(customer):
+            raise HTTPException(409, "This number is on the do-not-call list")
+        result = await db.customers.update_one(
+            {"_id": customer["_id"], "do_not_call": {"$ne": True}},
+            {"$set": {"call_permission": {"reference": reference, "recorded_by": user["id"],
+                                           "recorded_at": datetime.now(timezone.utc)}}},
+        )
+        if not result.matched_count:
+            raise HTTPException(409, "Contact no longer eligible")
+    await manager.broadcast({"type": "lead_updated", "company_id": customer["company_id"],
+                             "customer_id": customer_id, "status": customer["status"]})
+    return {"permitted": req.permitted}
 
 
 class CampaignRequest(BaseModel):
     company_id: str
+    customer_ids: list[str] = Field(min_length=1, max_length=500)
 
 
 @app.post("/api/campaign/trigger")
 async def trigger_campaign(payload: CampaignRequest, background_tasks: BackgroundTasks, user: dict = Depends(provider_user)):
     company = await owned_company(payload.company_id, user)
-    pending = db.customers.find({"company_id": payload.company_id, "status": "PENDING"})
+    requested = [_parse_object_id(key, "customer ID") for key in payload.customer_ids]
+    pending = db.customers.find({"company_id": payload.company_id, "status": "PENDING", "_id": {"$in": requested}})
     count = 0
     async for customer in pending:
         if await claim(customer, ["PENDING"]):
             background_tasks.add_task(trigger_single_call, customer, company)
             count += 1
-        if count >= 500:
-            break
     return {"message": f"Queued {count} eligible contacts.", "triggered_count": count}
 
 
@@ -307,17 +394,37 @@ async def trigger_customer_call(customer_id: str, background_tasks: BackgroundTa
 
 
 async def trigger_single_call(customer: dict, company: dict):
-    pending = {"_id": customer["_id"], "status": "CALL_INITIATED", "last_vapi_call_id": None}
+    pending = {"_id": customer["_id"], "status": "CALL_INITIATED", "last_vapi_call_id": None,
+               "attempt_id": customer["attempt_id"]}
     async with VAPI_CALL_SEMAPHORE:
-        if not await db.customers.find_one(pending):
+        try:
+            # Pin the exact instructions and create a durable correlation ID before network I/O.
+            await db.attempts.insert_one({
+                "_id": customer["attempt_id"], "company_id": customer["company_id"],
+                "customer_id": str(customer["_id"]), "company_name": company["name"],
+                "instructions": company["instructions"], "created_at": datetime.now(timezone.utc),
+            })
+        except DuplicateKeyError:
             return
         try:
-            if await suppressed(customer):
-                raise ValueError("Suppressed number")
+            operator = await db.users.find_one({"_id": ObjectId(company["owner_id"]), "provider_access": True})
+            current = await db.customers.find_one(pending)
+            if not current:
+                return
+            if (not operator or not current.get("call_permission") or current.get("do_not_call")
+                    or current["phone_number"] != customer["phone_number"] or await suppressed(current)):
+                raise ValueError("Ineligible contact")
             response = await trigger_outbound_call(customer, company)
             if not response.get("id"):
                 raise RuntimeError("Missing call ID")
-            fields = {"last_vapi_call_id": str(response["id"])}
+            provider_id = str(response["id"])
+            bound = await db.attempts.update_one(
+                {"_id": customer["attempt_id"], "provider_id": {"$in": [None, provider_id]}},
+                {"$set": {"provider_id": provider_id}},
+            )
+            if not bound.matched_count:
+                raise RuntimeError("Conflicting provider ID")
+            fields = {"last_vapi_call_id": provider_id}
         except ValueError:
             fields = {"status": "FAILED", "last_call_error": "Check number, permissions and provider configuration"}
         except Exception:
@@ -352,11 +459,33 @@ async def vapi_webhook(request: Request, background_tasks: BackgroundTasks):
     call_id = call_data.get("id")
     if not isinstance(call_id, str) or not call_id or not isinstance(customer_id, str) or not ObjectId.is_valid(customer_id):
         raise HTTPException(400, "Missing call reference")
-    target = {"_id": ObjectId(customer_id), "last_vapi_call_id": call_id}
-    customer = await db.customers.find_one(target)
-    if not customer or customer["company_id"] != metadata.get("company_id"):
+    company_id = metadata.get("company_id")
+    if not isinstance(company_id, str):
+        raise HTTPException(400, "Missing company reference")
+    customer = await db.customers.find_one({"_id": ObjectId(customer_id), "company_id": company_id})
+    if not customer:
         raise HTTPException(409, "Unmatched call")
-    company_id = customer["company_id"]
+    attempt_id = metadata.get("attempt_id")
+    attempt = None
+    target = {"_id": customer["_id"], "last_vapi_call_id": call_id}
+    if attempt_id is not None:
+        if not isinstance(attempt_id, str):
+            raise HTTPException(400, "Invalid attempt ID")
+        attempt = await db.attempts.find_one_and_update(
+            {"_id": attempt_id, "customer_id": customer_id, "company_id": company_id,
+             "provider_id": {"$in": [None, call_id]}},
+            {"$set": {"provider_id": call_id}},
+        )
+        if not attempt:
+            raise HTTPException(409, "Unmatched attempt")
+        # A callback may arrive before the dispatch response. Bind only the active attempt.
+        target["attempt_id"] = attempt_id
+        await db.customers.update_one(
+            {**target, "last_vapi_call_id": None, "status": "CALL_INITIATED"},
+            {"$set": {"last_vapi_call_id": call_id}},
+        )
+    elif customer.get("last_vapi_call_id") != call_id:
+        raise HTTPException(409, "Unmatched call")
 
     if msg_type == "status-update" and message.get("status") == "ended" and customer_id:
         ended_reason = str(message.get("endedReason") or call_data.get("endedReason") or "").lower()
@@ -371,7 +500,7 @@ async def vapi_webhook(request: Request, background_tasks: BackgroundTasks):
             "no-answer",
         )
         if any(token in ended_reason for token in failure_reasons) and ObjectId.is_valid(customer_id):
-            cust = await db.customers.find_one({"_id": ObjectId(customer_id)})
+            cust = await db.customers.find_one(target)
             if cust and cust.get("status") == LeadStatus.CALL_INITIATED.value:
                 await db.customers.update_one(
                     {**target, "status": "CALL_INITIATED"},
@@ -398,12 +527,7 @@ async def vapi_webhook(request: Request, background_tasks: BackgroundTasks):
             raise HTTPException(400, "Invalid call text")
         prospect = _segment_transcript(transcript, summary)["prospect_text"]
         if requests_no_contact(prospect):
-            await db.suppressions.update_one(
-                {"_id": suppression_key(customer)},
-                {"$setOnInsert": {"created_at": datetime.utcnow(), "source_call": call_id}},
-                upsert=True,
-            )
-            await db.customers.update_one(target, {"$set": {"do_not_call": True}})
+            await block_number(customer, "call:" + call_id)
         duration_seconds = message.get("durationSeconds") or call_data.get("durationSeconds")
         if duration_seconds is None and message.get("durationMinutes") is not None:
             try:
@@ -426,7 +550,7 @@ async def vapi_webhook(request: Request, background_tasks: BackgroundTasks):
             "transcript": transcript,
             "summary": summary,
             "outcome": "PENDING_EVALUATION",
-            "created_at": datetime.utcnow().isoformat() + "Z",
+            "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         }
         if duration_seconds is not None:
             log_doc["duration_seconds"] = duration_seconds
@@ -438,6 +562,8 @@ async def vapi_webhook(request: Request, background_tasks: BackgroundTasks):
             log_doc["cost"] = cost
 
         log_doc["company_id"] = company_id
+        if attempt:
+            log_doc["attempt_id"] = attempt_id
         try:
             insert_res = await db.call_logs.insert_one(log_doc)
         except DuplicateKeyError:
@@ -484,6 +610,11 @@ async def run_agentic_evaluation(
     }
 
     try:
+        log = await db.call_logs.find_one({"_id": ObjectId(target_log_id), "customer_id": customer_id})
+        if log and log.get("attempt_id"):
+            snapshot = await db.attempts.find_one({"_id": log["attempt_id"], "customer_id": customer_id})
+            if snapshot:
+                initial_state.update(company_instructions=snapshot["instructions"], company_name=snapshot["company_name"])
         final_state = await app_graph.ainvoke(initial_state)
         print(
             f"Evaluation finished: {final_state['status_outcome']} "
@@ -820,6 +951,7 @@ async def get_call_logs(company_id: str, company: dict = Depends(owned_company))
     enriched_logs = []
     for log in call_logs:
         log["_id"] = str(log["_id"])
+        log.pop("attempt_id", None)
         cid = log.get("customer_id", "")
         cust_info = customer_map.get(cid, {})
         log["customer_name"] = cust_info.get("customer_name", "Unknown")
@@ -864,6 +996,7 @@ async def re_evaluate_call_log(log_id: str, user: dict = Depends(provider_user))
         raise HTTPException(status_code=404, detail="Call log not found after re-evaluation")
 
     updated["_id"] = str(updated["_id"])
+    updated.pop("attempt_id", None)
     if customer:
         updated["customer_name"] = customer.get("name", "Unknown")
         updated["phone_number"] = customer.get("phone_number", "")
