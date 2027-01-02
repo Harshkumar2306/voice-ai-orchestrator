@@ -570,7 +570,7 @@ function App() {
   return (
     <div className="v-desktop-shell v-shell-bg flex flex-col relative overflow-x-clip">
       {/* Global Top Command Bar */}
-      <header className="v-header sticky top-0 z-30 shrink-0">
+      <header className="v-header sticky top-0 z-40 shrink-0">
         <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
           {/* Left: Mobile Drawer Trigger + Brand */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -645,7 +645,10 @@ function App() {
             {/* Notifications */}
             <div className="relative" ref={notifRef}>
               <button
-                onClick={() => setShowNotifications(!showNotifications)}
+                onClick={() => {
+                  setShowProfile(false);
+                  setShowNotifications((prev) => !prev);
+                }}
                 className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
                   showNotifications
                     ? 'bg-blue-500/15 text-blue-600'
@@ -754,7 +757,10 @@ function App() {
             {/* User Profile */}
             <div className="relative" ref={profileRef}>
               <button
-                onClick={() => setShowProfile(!showProfile)}
+                onClick={() => {
+                  setShowNotifications(false);
+                  setShowProfile((prev) => !prev);
+                }}
                 className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-blue-600/15 via-cyan-500/15 to-teal-500/20 flex items-center justify-center border v-border hover:border-blue-400 transition-all shrink-0"
                 aria-label="User Profile"
               >
@@ -809,7 +815,7 @@ function App() {
 
       {/* Mobile Slide-Out Drawer */}
       {showMobileMenu && (
-        <div className="fixed inset-0 z-50 flex lg:hidden animate-fade-in">
+        <div className="fixed inset-0 z-[900] flex lg:hidden animate-fade-in">
           <div
             className="fixed inset-0 bg-black/50 backdrop-blur-xs"
             onClick={() => setShowMobileMenu(false)}
@@ -854,6 +860,7 @@ function App() {
                 onChange={(val) => setSelectedCompanyId(val)}
                 options={companies.map((c) => ({ value: c._id, label: c.name }))}
                 placeholder="Select Tenant"
+                emptyMessage="No workspaces yet — tap + New"
                 ariaLabel="Select tenant workspace"
               />
             </div>
@@ -920,6 +927,7 @@ function App() {
                   onChange={(val) => setSelectedCompanyId(val)}
                   options={companies.map((c) => ({ value: c._id, label: c.name }))}
                   placeholder="Select Tenant Space"
+                  emptyMessage="No workspaces yet — click + New"
                   ariaLabel="Select workspace"
                 />
                 {companiesError && (
@@ -1039,7 +1047,7 @@ function App() {
       {/* Settings Modal */}
       {showSettings && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-fade-in"
+          className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-fade-in"
           onClick={() => setShowSettings(false)}
         >
           <div
@@ -1103,7 +1111,7 @@ function App() {
       {/* Create Tenant Workspace Modal */}
       {showNewCompanyModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-fade-in"
+          className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-fade-in"
           onClick={() => setShowNewCompanyModal(false)}
         >
           <div
@@ -1176,7 +1184,7 @@ function App() {
       {/* Profile Modal */}
       {showProfileModal && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-fade-in"
+          className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-fade-in"
           onClick={() => {
             setShowProfileModal(false);
             setIsChangingPassword(false);
@@ -1312,7 +1320,7 @@ function App() {
       {/* Billing & Plan Modal */}
       {showBillingModal && (
         <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-fade-in"
+          className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-fade-in"
           onClick={() => setShowBillingModal(false)}
         >
           <div

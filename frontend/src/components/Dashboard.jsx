@@ -548,6 +548,7 @@ const Dashboard = ({
             onChange={(val) => onSelectCompany?.(val)}
             options={companies.map((c) => ({ value: c._id, label: c.name }))}
             placeholder="Select Tenant Space"
+            emptyMessage="No workspaces yet — open menu → + New"
             icon={Building2}
             className="flex-1 min-w-[140px] md:w-52 lg:hidden"
             ariaLabel="Select workspace"

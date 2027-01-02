@@ -552,6 +552,7 @@ const CallLogs = ({
             onChange={(val) => onSelectCompany?.(val)}
             options={companies.map((c) => ({ value: c._id, label: c.name }))}
             placeholder="Select Tenant Space"
+            emptyMessage="No workspaces yet — open menu → + New"
             icon={Building2}
             className="flex-1 md:w-56 lg:hidden"
             ariaLabel="Select workspace"
