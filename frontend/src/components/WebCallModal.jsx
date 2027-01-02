@@ -459,6 +459,7 @@ const WebCallModal = ({
         busyRef.current = false;
         const msg = err.response?.data?.detail || err.message || 'Voice turn failed.';
         setError(msg);
+        if (text && !blob) setTypedMessage(text);
         if (activeRef.current) setStage('listening');
       }
     },

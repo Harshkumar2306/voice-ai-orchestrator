@@ -783,7 +783,7 @@ const Dashboard = ({
                   Lead Directory
                 </h3>
                 <p className="text-[11px] v-text-muted tabular-nums">
-                  Showing {filteredCustomers.length} of {analytics?.total_leads ?? totalCount} prospects
+                  Showing {filteredCustomers.length} of {Math.max(analytics?.total_leads ?? 0, totalCount)} prospects
                 </p>
               </div>
             </div>
