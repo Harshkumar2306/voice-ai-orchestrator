@@ -176,6 +176,25 @@ def _require_api_key() -> str:
     return key
 
 
+# In-memory cooldown cache so org-blocked / terms-pending models aren't retried on every turn.
+MODEL_COOLDOWN_SECONDS = 600.0
+_model_cooldown_until: dict[str, float] = {}
+
+
+def _is_in_cooldown(key: str) -> bool:
+    until = _model_cooldown_until.get(key)
+    if until is None:
+        return False
+    if time.monotonic() >= until:
+        _model_cooldown_until.pop(key, None)
+        return False
+    return True
+
+
+def _mark_cooldown(key: str, seconds: float = MODEL_COOLDOWN_SECONDS) -> None:
+    _model_cooldown_until[key] = time.monotonic() + seconds
+
+
 def _is_model_unavailable(status_code: int, body: str) -> bool:
     if status_code not in (400, 403, 404):
         return False
@@ -190,6 +209,10 @@ def _is_model_unavailable(status_code: int, body: str) -> bool:
             "not available",
             "do not have access",
             "enterprise",
+            "blocked at the organization level",
+            "requires terms acceptance",
+            "org admin",
+            "restricted",
         )
     )
 
@@ -360,11 +383,18 @@ async def transcribe_audio(
     owns_client = client is None
     http = client or httpx.AsyncClient(timeout=30.0)
     try:
-        for model in _stt_models():
+        candidates = [m for m in _stt_models() if not _is_in_cooldown(f"stt:{m}")]
+        if not candidates:
+            raise GroqVoiceError(
+                "Server speech transcription is disabled in provider settings.",
+                status_code=503,
+            )
+        org_blocked_count = 0
+        for model in candidates:
             data: dict[str, str] = {
                 "model": model,
                 "response_format": "json",
-                "temperature": "0",
+                "temperature": "0.0",
             }
             if language and re.fullmatch(r"[a-z]{2}", language.strip().lower()):
                 data["language"] = language.strip().lower()
@@ -399,6 +429,8 @@ async def transcribe_audio(
                     "latency_ms": elapsed_ms,
                 }
             if _is_model_unavailable(response.status_code, err_msg):
+                _mark_cooldown(f"stt:{model}")
+                org_blocked_count += 1
                 continue
             if response.status_code == 401:
                 raise GroqVoiceError("Voice service authentication failed. Please update the API key in server settings.", status_code=503)
@@ -409,6 +441,11 @@ async def transcribe_audio(
                 )
             raise GroqVoiceError("Could not transcribe speech right now. Please try again.", status_code=502)
 
+        if org_blocked_count == len(candidates):
+            raise GroqVoiceError(
+                "Server speech transcription is disabled in provider settings.",
+                status_code=503,
+            )
         raise GroqVoiceError("Speech transcription is temporarily unavailable.", status_code=502)
     except GroqVoiceError:
         raise
@@ -473,8 +510,8 @@ async def generate_voice_reply(
     owns_client = client is None
     http = client or httpx.AsyncClient(timeout=30.0)
     try:
-        last_error = "LLM request failed."
-        for model in _llm_models():
+        candidates = [m for m in _llm_models() if not _is_in_cooldown(f"llm:{m}")] or _llm_models()
+        for model in candidates:
             body: dict[str, Any] = {
                 "model": model,
                 "messages": messages,
@@ -509,6 +546,7 @@ async def generate_voice_reply(
                 }
 
             err_msg = _extract_error_message(response)
+            print(f"[groq_voice] LLM {model} HTTP {response.status_code}: {err_msg}", flush=True)
             if response.status_code == 400 and "reasoning_effort" in err_msg.lower():
                 body.pop("reasoning_effort", None)
                 retry = await http.post(
@@ -530,9 +568,10 @@ async def generate_voice_reply(
                         "latency_ms": int(round((time.perf_counter() - started) * 1000)),
                     }
                 err_msg = _extract_error_message(retry)
+                print(f"[groq_voice] LLM {model} (retry) HTTP {retry.status_code}: {err_msg}", flush=True)
 
             if _is_model_unavailable(response.status_code, err_msg):
-                last_error = err_msg
+                _mark_cooldown(f"llm:{model}")
                 continue
             if response.status_code == 401:
                 raise GroqVoiceError("Voice service authentication failed. Please update the API key in server settings.", status_code=503)
@@ -600,7 +639,7 @@ async def synthesize_speech(
     orpheus_error: Optional[str] = None
     api_key = _groq_api_key()
 
-    if api_key:
+    if api_key and not _is_in_cooldown(f"tts:{model}"):
         headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
@@ -624,6 +663,8 @@ async def synthesize_speech(
                 if response.status_code != 200:
                     orpheus_error = _extract_error_message(response)
                     print(f"[groq_voice] TTS {model} HTTP {response.status_code}: {orpheus_error}", flush=True)
+                    if _is_model_unavailable(response.status_code, orpheus_error):
+                        _mark_cooldown(f"tts:{model}")
                     failed = True
                     break
                 wav_blobs.append(response.content)

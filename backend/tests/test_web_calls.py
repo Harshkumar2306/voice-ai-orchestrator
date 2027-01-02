@@ -91,6 +91,11 @@ def test_sniff_audio_format_and_short_audio_guard():
     assert groq_voice._is_unreadable_or_short_audio(400, "could not process file - is it a valid media file?") is True
     assert groq_voice._is_unreadable_or_short_audio(400, "Audio file is too short.") is True
     assert groq_voice._is_unreadable_or_short_audio(500, "server error") is False
+    assert groq_voice._is_model_unavailable(403, "The model `whisper-large-v3-turbo` is blocked at the organization level.") is True
+    assert groq_voice._is_model_unavailable(400, "The model `canopylabs/orpheus-v1-english` requires terms acceptance.") is True
+    groq_voice._mark_cooldown("stt:test-cooldown", 60)
+    assert groq_voice._is_in_cooldown("stt:test-cooldown") is True
+    groq_voice._model_cooldown_until.pop("stt:test-cooldown", None)
 
 
 def test_web_call_status_auth_and_no_secret_leak(web_lab):

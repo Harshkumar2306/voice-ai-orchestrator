@@ -265,6 +265,8 @@ const WebCallModal = ({
   const transcriptEndRef = useRef(null);
   const endCallRef = useRef(null);
   const startListeningRef = useRef(null);
+  const useBrowserSttRef = useRef(false);
+  const recognitionRef = useRef(null);
 
   useEffect(() => {
     historyRef.current = history;
@@ -316,6 +318,18 @@ const WebCallModal = ({
     if (vadRafRef.current) {
       cancelAnimationFrame(vadRafRef.current);
       vadRafRef.current = null;
+    }
+    const recognition = recognitionRef.current;
+    if (recognition) {
+      recognitionRef.current = null;
+      try {
+        recognition.onresult = null;
+        recognition.onerror = null;
+        recognition.onend = null;
+        recognition.abort();
+      } catch {
+        // Ignore abort errors
+      }
     }
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== 'inactive') {
@@ -578,7 +592,32 @@ const WebCallModal = ({
         }
       } catch (err) {
         busyRef.current = false;
+        const status = err.response?.status;
         const msg = err.response?.data?.detail || err.message || 'Voice turn failed.';
+        const SpeechRec =
+          typeof window !== 'undefined' &&
+          (window.SpeechRecognition || window.webkitSpeechRecognition);
+
+        // If server-side STT is org-disabled (503) and browser supports SpeechRecognition,
+        // automatically switch to built-in live listening so the call keeps working seamlessly.
+        if (
+          blob &&
+          status === 503 &&
+          SpeechRec &&
+          !useBrowserSttRef.current &&
+          /speech transcription/i.test(msg)
+        ) {
+          useBrowserSttRef.current = true;
+          setError('');
+          setNotice('Switched to live browser listening. Please repeat your sentence.');
+          if (activeRef.current && !isMutedRef.current) {
+            startListeningRef.current?.();
+          } else {
+            setStage('listening');
+          }
+          return;
+        }
+
         setError(msg);
         if (text && !blob) setTypedMessage(text);
         if (activeRef.current) setStage('listening');
@@ -592,6 +631,56 @@ const WebCallModal = ({
       if (activeRef.current && !busyRef.current) setStage('listening');
       return;
     }
+
+    const SpeechRec =
+      typeof window !== 'undefined' &&
+      (window.SpeechRecognition || window.webkitSpeechRecognition);
+
+    if (useBrowserSttRef.current && SpeechRec) {
+      stopRecordingLoop(true);
+      try {
+        const rec = new SpeechRec();
+        rec.lang = 'en-US';
+        rec.continuous = false;
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        let gotResult = false;
+        recognitionRef.current = rec;
+        setStage('listening');
+
+        rec.onresult = (ev) => {
+          const transcript = ev.results?.[0]?.[0]?.transcript?.trim() || '';
+          if (transcript) {
+            gotResult = true;
+            recognitionRef.current = null;
+            submitTurn({ text: transcript });
+          }
+        };
+        rec.onspeechstart = () => {
+          if (activeRef.current) setStage('recording');
+        };
+        rec.onerror = (ev) => {
+          if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+            setNotice('Browser speech access blocked. You can still type your reply below.');
+          }
+        };
+        rec.onend = () => {
+          if (recognitionRef.current === rec) recognitionRef.current = null;
+          if (!gotResult && activeRef.current && !busyRef.current && !isMutedRef.current && handsFreeRef.current) {
+            setTimeout(() => {
+              if (activeRef.current && !busyRef.current && !isMutedRef.current) {
+                startListeningRef.current?.();
+              }
+            }, 180);
+          }
+        };
+        rec.start();
+        return;
+      } catch {
+        useBrowserSttRef.current = false;
+      }
+    }
+
     const ok = await ensureMicReady();
     if (!ok || !activeRef.current || busyRef.current || isMutedRef.current) {
       if (activeRef.current && !busyRef.current) setStage('listening');
