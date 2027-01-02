@@ -211,8 +211,10 @@ def _is_model_unavailable(status_code: int, body: str) -> bool:
             "do not have access",
             "enterprise",
             "blocked at the organization level",
+            "blocked at the project level",
             "requires terms acceptance",
             "org admin",
+            "project admin",
             "restricted",
         )
     )
