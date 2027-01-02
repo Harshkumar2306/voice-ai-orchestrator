@@ -18,7 +18,6 @@ import {
   Phone,
   Loader2,
   Volume2,
-  GitBranch,
   Tag,
 } from 'lucide-react';
 import SelectMenu from './SelectMenu';
@@ -210,7 +209,7 @@ const CallLogs = ({
                 type="button"
                 onClick={() => handleReEvaluate(log)}
                 disabled={reEvaluatingId === log._id}
-                title="Re-run 5-node LangGraph Sentiment & Confidence Scoring"
+                title="Re-run AI evaluation"
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold v-input v-text-secondary hover:text-indigo-500 transition-colors disabled:opacity-50"
               >
                 <RefreshCw
@@ -408,36 +407,18 @@ const CallLogs = ({
             </div>
           )}
 
-        {/* LangGraph Reasoning + Execution Trace */}
+        {/* AI Reasoning */}
         {log.reasoning && (
           <div className="bg-indigo-500/8 rounded-xl p-3.5 sm:p-4 border border-indigo-500/20 space-y-2.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <p className="text-[11px] text-indigo-500 uppercase tracking-wider font-semibold flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5" />
-                LangGraph Forensic Reasoning
+                AI Reasoning
               </p>
-              {log.evaluation_source && (
-                <span className="text-[10px] font-mono v-surface-elevated px-2 py-0.5 rounded-md v-text-muted">
-                  {log.evaluation_source}
-                </span>
-              )}
             </div>
             <p className="text-xs sm:text-sm v-text-primary leading-relaxed font-medium">
               {log.reasoning}
             </p>
-            {Array.isArray(log.node_trace) && log.node_trace.length > 0 && (
-              <div className="pt-2 border-t border-indigo-500/15 flex flex-wrap items-center gap-1.5">
-                <GitBranch className="w-3 h-3 text-indigo-500 shrink-0" />
-                {log.node_trace.map((step, i) => (
-                  <span
-                    key={`${step.node}-${i}`}
-                    className="text-[10px] font-mono px-2 py-0.5 rounded-md v-surface-elevated v-text-secondary"
-                  >
-                    {i + 1}.{step.node}
-                  </span>
-                ))}
-              </div>
-            )}
           </div>
         )}
 
@@ -539,10 +520,10 @@ const CallLogs = ({
         <div className="pl-2.5">
           <h2 className="font-display text-base sm:text-lg font-semibold v-text-primary tracking-tight leading-tight flex items-center gap-2">
             <ScrollText className="w-4 h-4 text-orange-500" />
-            Forensic Call Transcripts
+            Call Logs
           </h2>
           <p className="text-xs v-text-muted mt-0.5">
-            Inspect AI dialogue turns, audio recordings, confidence scores, and LangGraph evaluations.
+            Review transcripts, recordings, sentiment, and AI evaluations.
           </p>
         </div>
 
@@ -645,7 +626,7 @@ const CallLogs = ({
               No Call Logs Yet
             </h3>
             <p className="text-xs sm:text-sm v-text-muted max-w-sm mx-auto leading-relaxed">
-              When an outbound phone call completes, full transcripts and LangGraph reasoning appear here automatically.
+              Completed web and phone calls will appear here with transcripts and AI summaries.
             </p>
           </div>
         ) : filteredLogs.length === 0 ? (

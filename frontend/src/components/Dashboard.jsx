@@ -527,7 +527,7 @@ const Dashboard = ({
         <div className="pl-2.5 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <h2 className="font-display text-base sm:text-lg font-semibold v-text-primary tracking-tight leading-tight">
-              Campaign Command Center
+              Campaigns
             </h2>
             {callingCount > 0 && (
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/15 text-blue-600 border border-blue-500/25 animate-pulse">
@@ -537,7 +537,7 @@ const Dashboard = ({
             )}
           </div>
           <p className="text-xs v-text-muted mt-0.5">
-            Automate outbound calls and qualify leads in real time.
+            Manage leads, run voice calls, and track qualification results.
           </p>
         </div>
 
@@ -566,7 +566,7 @@ const Dashboard = ({
               type="button"
               onClick={() => openWebCall(null)}
               className="px-3 h-9 rounded-lg bg-gradient-to-r from-blue-600 via-cyan-600 to-teal-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs hover:shadow-md transition-all active:scale-95 shrink-0 whitespace-nowrap"
-              title="Start a live Groq browser voice call"
+              title="Start a browser voice call"
             >
               <Mic className="w-3.5 h-3.5" />
               <span>Web Call</span>
@@ -1226,7 +1226,7 @@ const Dashboard = ({
                   <PermissionPanel contact={selectedLead} key={selectedLead._id}
                     onRefresh={() => fetchCustomers(selectedCompanyId)} />
                 )}
-                {/* LangGraph AI Card */}
+                {/* AI Insights Card */}
                 {(selectedLead.confidence_score != null ||
                   selectedLead.sentiment ||
                   selectedLead.review_notes ||
@@ -1234,7 +1234,7 @@ const Dashboard = ({
                   <div className="p-3.5 sm:p-4 bg-indigo-500/8 border border-indigo-500/20 rounded-xl space-y-3">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <span className="text-[11px] uppercase font-semibold text-indigo-500 flex items-center gap-1.5 tracking-wider">
-                        <Sparkles className="w-3.5 h-3.5" /> LangGraph AI Insights
+                        <Sparkles className="w-3.5 h-3.5" /> AI Insights
                       </span>
                       <div className="flex items-center gap-1.5">
                         {selectedLead.sentiment && (
@@ -1382,7 +1382,7 @@ const Dashboard = ({
                       className="flex-1 py-2 px-3 rounded-xl bg-indigo-500/12 text-indigo-600 border border-indigo-500/25 hover:bg-indigo-500/20 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
                     >
                       <Mic className="w-3.5 h-3.5" />
-                      <span>Start Web Call (Groq)</span>
+                      <span>Web Call</span>
                     </button>
                   )}
                   {selectedLead.status !== 'PENDING' && onInspectTranscript && (
@@ -1406,7 +1406,7 @@ const Dashboard = ({
                       className="flex-1 py-2 px-3 rounded-xl bg-blue-500/12 text-blue-600 border border-blue-500/25 hover:bg-blue-500/20 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-45"
                     >
                       <PhoneForwarded className="w-3.5 h-3.5" />
-                      <span>Dial Phone (Vapi)</span>
+                      <span>Call Phone</span>
                     </button>
                   )}
                 </div>
@@ -1429,7 +1429,7 @@ const Dashboard = ({
               {/* Human-in-the-Loop Controls */}
               <div className="mt-4 pt-3.5 border-t v-border shrink-0">
                 <p className="text-[11px] font-semibold v-text-muted uppercase tracking-wider mb-2">
-                  Human-in-the-loop Actions
+                  Review Actions
                 </p>
                 <div className="grid grid-cols-2 gap-2 mb-2">
                   <button

@@ -118,7 +118,7 @@ const AgentsConfig = ({
             )}
           </div>
           <p className="text-xs v-text-muted mt-0.5">
-            Author dynamic tenant system prompts and inspect the 5-node LangGraph evaluation architecture.
+            Set your agent instructions and test how calls are evaluated.
           </p>
         </div>
 
@@ -157,7 +157,7 @@ const AgentsConfig = ({
             Create your first workspace
           </h3>
           <p className="text-xs sm:text-sm v-text-secondary max-w-md mx-auto">
-            Choose New in the workspace menu to configure your AI agent prompt and test the 5-node LangGraph evaluation pipeline.
+            Choose New in the workspace menu to configure your agent prompt and test call evaluation.
           </p>
         </section>
       )}
@@ -224,7 +224,7 @@ const AgentsConfig = ({
                   }`}
                 >
                   <Eye className="w-3 h-3" />
-                  Runtime Preview
+                  Preview
                 </button>
               </div>
             </div>
@@ -282,27 +282,27 @@ const AgentsConfig = ({
                   ) : (
                     <Save className="w-4 h-4" />
                   )}
-                  <span>{saving ? 'Saving...' : 'Save Configuration'}</span>
+                  <span>{saving ? 'Saving...' : 'Save Prompt'}</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Interactive LangGraph Pipeline Section */}
+          {/* Interactive Evaluation Pipeline Section */}
           <div className="pt-5 border-t v-border">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <div className="flex items-center gap-2">
                 <Layers className="w-4 h-4 text-indigo-500" />
                 <h3 className="font-display text-sm sm:text-base font-semibold v-text-primary">
-                  LangGraph Decision Engine
+                  Evaluation Pipeline
                 </h3>
               </div>
               <span className="text-[11px] v-text-muted hidden sm:inline">
-                Click any node or run a live dry-run test below
+                Click any step or run a test below
               </span>
             </div>
             <p className="text-xs v-text-muted mb-3.5 max-w-2xl">
-              Autonomous 5-node forensic pipeline combining turn segmentation, prospect-isolated sentiment polarity, rubric evaluation, evidence score breakdown, and a 0.60 HITL safety gate.
+              Automatic review of every call: speaker separation, customer sentiment, criteria matching, score breakdown, and manual review gate.
             </p>
             <PipelineVisualizer
               companyId={selectedCompanyId}

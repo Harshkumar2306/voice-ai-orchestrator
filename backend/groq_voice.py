@@ -118,7 +118,7 @@ def _require_api_key() -> str:
     key = _groq_api_key()
     if not key:
         raise GroqVoiceError(
-            "GROQ_API_KEY is not configured on the server. Add it to your backend environment variables.",
+            "Voice calling is not configured on the server yet.",
             status_code=503,
         )
     return key
@@ -340,21 +340,21 @@ async def transcribe_audio(
                 last_error = err_msg
                 continue
             if response.status_code == 401:
-                raise GroqVoiceError("Invalid GROQ_API_KEY.", status_code=503)
+                raise GroqVoiceError("Voice service authentication failed. Please update the API key in server settings.", status_code=503)
             if response.status_code == 429:
                 raise GroqVoiceError(
-                    "Groq Whisper rate limit reached. Wait a moment and try speaking again.",
+                    "Voice service rate limit reached. Wait a moment and try speaking again.",
                     status_code=429,
                 )
-            raise GroqVoiceError(f"Groq Whisper STT failed: {err_msg}", status_code=502)
+            raise GroqVoiceError("Could not transcribe speech right now. Please try again.", status_code=502)
 
-        raise GroqVoiceError(f"No Groq STT model available: {last_error}", status_code=502)
+        raise GroqVoiceError("Speech transcription is temporarily unavailable.", status_code=502)
     except GroqVoiceError:
         raise
     except httpx.TimeoutException as exc:
-        raise GroqVoiceError("Groq Whisper transcription timed out.", status_code=504) from exc
+        raise GroqVoiceError("Transcription timed out. Please try again.", status_code=504) from exc
     except httpx.HTTPError as exc:
-        raise GroqVoiceError(f"Network error contacting Groq STT: {type(exc).__name__}", status_code=502) from exc
+        raise GroqVoiceError("Network error while transcribing speech.", status_code=502) from exc
     finally:
         if owns_client:
             await http.aclose()
@@ -474,21 +474,21 @@ async def generate_voice_reply(
                 last_error = err_msg
                 continue
             if response.status_code == 401:
-                raise GroqVoiceError("Invalid GROQ_API_KEY.", status_code=503)
+                raise GroqVoiceError("Voice service authentication failed. Please update the API key in server settings.", status_code=503)
             if response.status_code == 429:
                 raise GroqVoiceError(
-                    "Groq LLM rate limit reached. Wait a few seconds and try again.",
+                    "AI reply rate limit reached. Wait a few seconds and try again.",
                     status_code=429,
                 )
-            raise GroqVoiceError(f"Groq LLM failed: {err_msg}", status_code=502)
+            raise GroqVoiceError("Could not generate a reply right now. Please try again.", status_code=502)
 
-        raise GroqVoiceError(f"No Groq LLM model available: {last_error}", status_code=502)
+        raise GroqVoiceError("AI assistant is temporarily unavailable.", status_code=502)
     except GroqVoiceError:
         raise
     except httpx.TimeoutException as exc:
-        raise GroqVoiceError("Groq LLM response timed out.", status_code=504) from exc
+        raise GroqVoiceError("AI response timed out. Please try again.", status_code=504) from exc
     except httpx.HTTPError as exc:
-        raise GroqVoiceError(f"Network error contacting Groq LLM: {type(exc).__name__}", status_code=502) from exc
+        raise GroqVoiceError("Network error while generating reply.", status_code=502) from exc
     finally:
         if owns_client:
             await http.aclose()

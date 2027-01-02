@@ -18,72 +18,72 @@ const NODES = [
   {
     id: 'ingest',
     step: '01',
-    title: 'Transcript Forensics',
-    shortDesc: 'Loads tenant prompt, isolates Prospect vs AI turns, flags voicemails.',
-    tag: 'Forensics',
+    title: 'Transcript Analysis',
+    shortDesc: 'Separates customer vs AI speech and detects unanswered calls.',
+    tag: 'Step 1',
     icon: Filter,
     iconBg: 'bg-sky-600',
     accentBorder: 'border-sky-500/40 ring-2 ring-sky-500/20',
-    specTitle: 'ingest_and_segment_node',
+    specTitle: 'Transcript Preparation',
     specSummary:
-      'Loads workspace agent instructions from MongoDB and isolates customer-only speech from AI prompts so scripted AI politeness never inflates scores.',
-    stack: 'MongoDB Company Rubric + Turn Segmentation + Voicemail Detector',
+      'Loads your workspace instructions and isolates customer speech from AI prompts so scripted politeness never inflates scores.',
+    stack: 'Speaker Separation + Voicemail Detection',
   },
   {
     id: 'sentiment',
     step: '02',
-    title: 'Sentiment Polarity',
-    shortDesc: 'Scores -1.0 to +1.0 polarity, tone descriptor, and call trajectory.',
-    tag: 'Prospect Only',
+    title: 'Sentiment Check',
+    shortDesc: 'Measures customer tone and call trajectory from -1 to +1.',
+    tag: 'Step 2',
     icon: Activity,
     iconBg: 'bg-blue-600',
     accentBorder: 'border-blue-500/40 ring-2 ring-blue-500/20',
-    specTitle: 'sentiment_analysis_node',
+    specTitle: 'Customer Sentiment',
     specSummary:
-      'Measures signed emotional polarity (-1.0 to +1.0), nuanced tone label, and opening-vs-closing trajectory strictly on customer turns.',
-    stack: 'JSON-Mode LLM → Negation-Aware Prospect Polarity Lexicon',
+      'Scores emotional tone and tracks how sentiment shifts between the start and end of the call.',
+    stack: 'Tone Polarity + Trajectory Tracking',
   },
   {
     id: 'evaluate',
     step: '03',
-    title: 'Rubric Evaluator',
-    shortDesc: 'Scores against tenant instructions & calibrates 4 confidence factors.',
-    tag: 'Evidence',
+    title: 'Criteria Scoring',
+    shortDesc: 'Evaluates calls against your prompt and breaks down evidence.',
+    tag: 'Step 3',
     icon: Brain,
     iconBg: 'bg-indigo-600',
     accentBorder: 'border-indigo-500/40 ring-2 ring-indigo-500/20',
-    specTitle: 'evaluation_node + _calibrate_confidence',
+    specTitle: 'Lead Evaluation',
     specSummary:
-      'Matches customer evidence against custom workspace criteria, extracts buying signals/details, and calibrates confidence across Intent, Depth, Rubric, and Tone.',
-    stack: 'OpenAI / Groq JSON Mode → Fast 8B → Calibrated Heuristic Engine',
+      'Matches customer responses against your workspace criteria, extracts buying signals, and scores Intent, Depth, Match, and Tone.',
+    stack: 'AI Evaluation + Evidence Breakdown',
   },
   {
     id: 'confidence',
     step: '04',
-    title: 'HITL Safety Gate',
-    shortDesc: 'Intercepts < 0.60, voicemails, or sentiment contradictions.',
-    tag: 'Conditional',
+    title: 'Review Gate',
+    shortDesc: 'Flags low-confidence or conflicting calls for manual review.',
+    tag: 'Safety',
     icon: ShieldAlert,
     iconBg: 'bg-amber-500',
     accentBorder: 'border-amber-500/40 ring-2 ring-amber-500/20',
-    specTitle: 'route_after_evaluation → confidence_check_node',
+    specTitle: 'Manual Review Check',
     specSummary:
-      'Routes low-confidence (< 0.60), unanswered calls, or contradicting QUALIFIED + NEGATIVE signals to NEEDS_REVIEW while preserving full diagnostic telemetry.',
-    stack: 'Conditional Graph Edge (< 0.60 | Contradiction | Voicemail → NEEDS_REVIEW)',
+      'Routes low-evidence (< 60%), unanswered, or contradictory calls to Needs Review so you stay in control.',
+    stack: 'Auto-Review Threshold (0.60)',
   },
   {
     id: 'persist',
     step: '05',
-    title: 'State & Live Sync',
-    shortDesc: 'Writes scores, breakdown, insights & trace to CRM.',
-    tag: 'Auto-Sync',
+    title: 'Save & Sync',
+    shortDesc: 'Updates lead status, scores, and notifies your workspace.',
+    tag: 'Live',
     icon: Database,
     iconBg: 'bg-emerald-600',
     accentBorder: 'border-emerald-500/40 ring-2 ring-emerald-500/20',
-    specTitle: 'state_update_node + manager.broadcast',
+    specTitle: 'Save Results',
     specSummary:
-      'Records status, evidence breakdown, sentiment polarity, extracted insights, and node execution trace to customers and call_logs.',
-    stack: 'MongoDB Motor Async + FastAPI /api/ws/leads WebSocket',
+      'Saves the outcome, score breakdown, sentiment, and summary to your lead record and updates the dashboard live.',
+    stack: 'Real-Time Workspace Sync',
   },
 ];
 
@@ -193,7 +193,7 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
             className="inline-flex items-center gap-1.5 px-3 h-8 rounded-xl text-xs font-semibold bg-indigo-500/12 text-indigo-600 border border-indigo-500/25 hover:bg-indigo-500/20 transition-colors shrink-0"
           >
             <FlaskConical className="w-3.5 h-3.5" />
-            {showSandbox ? 'Hide Live Simulator' : 'Test Pipeline Live'}
+            {showSandbox ? 'Hide Simulator' : 'Try Simulator'}
           </button>
         </div>
 
@@ -212,10 +212,10 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
             <div>
               <h4 className="text-xs sm:text-sm font-semibold v-text-primary flex items-center gap-1.5">
                 <FlaskConical className="w-4 h-4 text-indigo-500" />
-                Live LangGraph Dry-Run Simulator
+                Evaluation Simulator
               </h4>
               <p className="text-[11px] v-text-muted">
-                Tests your active workspace prompt &amp; transcript through the evaluation graph without mutating leads.
+                Test any sample transcript against your current workspace prompt without changing leads.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -262,7 +262,7 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
               ) : (
                 <Play className="w-3.5 h-3.5" />
               )}
-              {simulating ? 'Running 5-Node Graph...' : 'Run 5-Node Evaluation'}
+              {simulating ? 'Evaluating...' : 'Run Evaluation'}
             </button>
           </div>
 
@@ -270,8 +270,8 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
             <div className="pt-3 border-t v-border space-y-3 animate-fade-in">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="v-surface-muted rounded-xl p-3">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider v-text-muted">
-                    Outcome &amp; Source
+                    <p className="text-[10px] font-semibold uppercase tracking-wider v-text-muted">
+                    Outcome
                   </p>
                   <div className="flex items-center gap-2 mt-1 flex-wrap">
                     <span
@@ -289,9 +289,6 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
                         <AlertTriangle className="w-3 h-3" />
                       )}
                       {simResult.status_outcome}
-                    </span>
-                    <span className="text-[10px] font-mono v-text-muted">
-                      {simResult.evaluation_source}
                     </span>
                   </div>
                 </div>
@@ -373,18 +370,6 @@ const PipelineVisualizer = ({ companyId = '', companyName = '', systemInstructio
                 )}
               </div>
 
-              {Array.isArray(simResult.node_trace) && simResult.node_trace.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                  {simResult.node_trace.map((step, i) => (
-                    <span
-                      key={`${step.node}-${i}`}
-                      className="px-2 py-1 rounded-lg v-code-box v-text-secondary"
-                    >
-                      {i + 1}. {step.node}: {step.detail}
-                    </span>
-                  ))}
-                </div>
-              )}
             </div>
           )}
         </div>

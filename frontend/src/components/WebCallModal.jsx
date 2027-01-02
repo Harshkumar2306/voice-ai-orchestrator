@@ -46,11 +46,11 @@ const STAGE_META = {
     tone: 'text-emerald-500 bg-emerald-500/15 border-emerald-500/35',
   },
   transcribing: {
-    label: 'Whisper STT',
+    label: 'Transcribing…',
     tone: 'text-amber-500 bg-amber-500/12 border-amber-500/25',
   },
   thinking: {
-    label: 'Groq LLM',
+    label: 'Thinking…',
     tone: 'text-indigo-500 bg-indigo-500/12 border-indigo-500/25',
   },
   ending: {
@@ -124,8 +124,6 @@ const WebCallModal = ({
   const [audioMuted, setAudioMuted] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
   const [lastLatency, setLastLatency] = useState(null);
-  const [lastTtsSource, setLastTtsSource] = useState('');
-  const [activeModels, setActiveModels] = useState({ stt: '', llm: '', tts: '' });
   const [resultSummary, setResultSummary] = useState(null);
 
   const historyRef = useRef([]);
@@ -239,11 +237,6 @@ const WebCallModal = ({
         if (cancelled) return;
         setStatusMeta(data);
         if (data?.tts_voice) setVoice(data.tts_voice);
-        setActiveModels({
-          stt: data?.stt_model || '',
-          llm: data?.llm_model || '',
-          tts: data?.tts_model || '',
-        });
       })
       .catch(() => {
         if (!cancelled) setStatusMeta({ configured: false });
@@ -274,14 +267,13 @@ const WebCallModal = ({
   }, [releaseMic, stopPlayback]);
 
   const speakText = useCallback(
-    (text, audioBase64, mimeType, ttsSource) =>
+    (text, audioBase64, mimeType) =>
       new Promise((resolve) => {
         if (!activeRef.current || audioMutedRef.current) {
           resolve();
           return;
         }
         setStage('speaking');
-        setLastTtsSource(ttsSource || 'browser_fallback');
 
         if (audioBase64) {
           try {
@@ -405,13 +397,6 @@ const WebCallModal = ({
         if (!activeRef.current) return;
 
         if (res.latency_ms) setLastLatency(res.latency_ms);
-        if (res.stt_model || res.llm_model || res.tts_model) {
-          setActiveModels({
-            stt: res.stt_model || '',
-            llm: res.llm_model || '',
-            tts: res.tts_model || '',
-          });
-        }
 
         if (res.heard_nothing) {
           busyRef.current = false;
@@ -432,10 +417,10 @@ const WebCallModal = ({
         setHistory(nextHistory);
 
         if (res.tts_source === 'browser_fallback' && res.tts_error) {
-          setNotice(`Using browser voice fallback (${res.tts_error}).`);
+          setNotice('Using standard browser voice.');
         }
 
-        await speakText(res.reply, res.audio_base64, res.mime_type, res.tts_source);
+        await speakText(res.reply, res.audio_base64, res.mime_type);
         busyRef.current = false;
 
         if (!activeRef.current) return;
@@ -644,21 +629,16 @@ const WebCallModal = ({
 
       setSessionId(res.session_id);
       sessionIdRef.current = res.session_id;
-      setActiveModels({
-        stt: res.stt_model || '',
-        llm: res.llm_model || '',
-        tts: res.tts_model || '',
-      });
       if (res.latency_ms) setLastLatency(res.latency_ms);
       if (res.tts_source === 'browser_fallback' && res.tts_error) {
-        setNotice(`Using browser voice fallback (${res.tts_error}).`);
+        setNotice('Using standard browser voice.');
       }
 
       const greeting = [{ role: 'assistant', content: res.first_message }];
       historyRef.current = greeting;
       setHistory(greeting);
 
-      await speakText(res.first_message, res.audio_base64, res.mime_type, res.tts_source);
+      await speakText(res.first_message, res.audio_base64, res.mime_type);
       if (!activeRef.current) return;
 
       if (handsFreeRef.current && !isMutedRef.current) {
@@ -752,7 +732,7 @@ const WebCallModal = ({
               </div>
               <p className="text-[11px] text-slate-300 truncate mt-0.5">
                 {inCall ? formatDuration(callSeconds) + ' · ' : ''}
-                Groq Whisper STT → LLM → {lastTtsSource === 'browser_fallback' ? 'Browser TTS' : 'Orpheus TTS'}
+                Live Voice Call
               </p>
             </div>
           </div>
@@ -773,9 +753,9 @@ const WebCallModal = ({
             <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 text-xs flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <div>
-                <p className="font-semibold">GROQ_API_KEY not configured on the backend</p>
+                <p className="font-semibold">Voice calling is not configured yet</p>
                 <p className="mt-0.5 opacity-90">
-                  Add <code className="font-mono px-1 rounded bg-amber-500/10">GROQ_API_KEY</code> to your backend environment (local <code className="font-mono">.env</code> or Render) and restart the server.
+                  Contact your workspace administrator to enable live voice responses.
                 </p>
               </div>
             </div>
@@ -809,7 +789,7 @@ const WebCallModal = ({
                 <div className="grid sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-semibold v-text-muted uppercase tracking-wider mb-1.5">
-                      AI Voice (Groq Orpheus)
+                      Voice
                     </label>
                     <select
                       value={voice}
@@ -845,23 +825,23 @@ const WebCallModal = ({
                       onChange={(e) => setSaveToCrm(e.target.checked)}
                       className="rounded accent-blue-600"
                     />
-                    <span>Save call transcript &amp; run LangGraph evaluation on <strong>{customer.name}</strong></span>
+                    <span>Save call &amp; analyze <strong>{customer.name}</strong></span>
                   </label>
                 )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
                 {[
-                  ['Speech to Text', activeModels.stt || 'whisper-large-v3-turbo'],
-                  ['Reasoning LLM', activeModels.llm || 'openai/gpt-oss-20b'],
-                  ['Text to Speech', activeModels.tts || 'orpheus-v1-english'],
+                  ['Voice Input', 'Automatic'],
+                  ['Assistant', 'Live AI'],
+                  ['Voice Output', voice.charAt(0).toUpperCase() + voice.slice(1)],
                 ].map(([label, value]) => (
                   <div key={label} className="p-2.5 rounded-xl v-surface border v-border">
                     <p className="text-[10px] font-semibold uppercase tracking-wider v-text-muted">
                       {label}
                     </p>
-                    <p className="text-[11px] font-mono v-text-primary truncate mt-1" title={value}>
-                      {value.split('/').pop()}
+                    <p className="text-[11px] font-medium v-text-primary truncate mt-1">
+                      {value}
                     </p>
                   </div>
                 ))}
@@ -909,22 +889,18 @@ const WebCallModal = ({
                         : stage === 'recording'
                         ? 'Recording… pause to send or press Send Turn.'
                         : stage === 'transcribing'
-                        ? 'Converting voice to text with Groq Whisper…'
+                        ? 'Transcribing speech…'
                         : stage === 'thinking'
-                        ? 'Generating response & audio with Groq…'
-                        : 'Preparing voice session…'}
+                        ? 'Preparing reply…'
+                        : 'Connecting call…'}
                     </p>
                   </div>
                 </div>
 
-                {lastLatency && (
+                {lastLatency && lastLatency.total > 0 && (
                   <div className="hidden sm:flex items-center gap-1.5 text-[10px] font-mono v-text-muted px-2.5 py-1 rounded-lg v-surface border v-border tabular-nums shrink-0">
                     <Activity className="w-3 h-3 text-cyan-500" />
-                    <span>{lastLatency.stt || 0}ms STT</span>
-                    <span>·</span>
-                    <span>{lastLatency.llm || 0}ms LLM</span>
-                    <span>·</span>
-                    <span>{lastLatency.tts || 0}ms TTS</span>
+                    <span>{lastLatency.total}ms</span>
                   </div>
                 )}
               </div>
@@ -1046,8 +1022,8 @@ const WebCallModal = ({
                 <span className="text-xs font-semibold text-indigo-500 flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4" />
                   {resultSummary.saved
-                    ? 'Saved to CRM & Evaluated by LangGraph'
-                    : 'Dry-Run Evaluation Complete'}
+                    ? 'Call saved & analyzed'
+                    : 'Preview evaluation complete'}
                 </span>
                 {resultSummary.evaluation?.status_outcome && (
                   <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-500/12 text-emerald-600 border border-emerald-500/25">
@@ -1103,7 +1079,7 @@ const WebCallModal = ({
             {stage === 'ending' ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-500" />
-                <span>Saving transcript &amp; scoring with LangGraph…</span>
+                <span>Saving &amp; analyzing call…</span>
               </>
             ) : stage === 'ended' ? (
               <>
@@ -1111,7 +1087,7 @@ const WebCallModal = ({
                 <span>{formatDuration(callSeconds)} call completed</span>
               </>
             ) : (
-              <span>Powered by Groq (zero Vapi browser SDK)</span>
+              <span>Browser voice session</span>
             )}
           </div>
 

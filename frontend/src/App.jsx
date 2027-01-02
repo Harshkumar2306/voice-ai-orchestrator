@@ -979,10 +979,10 @@ function App() {
               </div>
               <p className="text-[11px] v-text-muted leading-relaxed px-0.5">
                 {effectiveWsStatus === 'connected'
-                  ? 'WebSocket live. LangGraph updates stream automatically.'
+                  ? 'Live updates connected.'
                   : effectiveWsStatus === 'paused'
-                  ? 'Auto-polling paused in Settings. Use Refresh to sync.'
-                  : 'Connecting to backend WebSocket stream...'}
+                  ? 'Auto-refresh paused. Use Refresh to sync.'
+                  : 'Connecting to live updates...'}
               </p>
             </div>
           </div>
@@ -1069,8 +1069,8 @@ function App() {
               {[
                 {
                   key: 'auto_polling',
-                  title: 'Real-Time Sync',
-                  desc: 'Keep WebSocket live stream & notification polling active',
+                  title: 'Live Sync',
+                  desc: 'Keep notifications and lead updates synced automatically',
                 },
                 {
                   key: 'dark_mode',
@@ -1343,26 +1343,26 @@ function App() {
             </h2>
             <div className="p-4 rounded-xl border border-indigo-500/25 bg-indigo-500/10 mb-5">
               <p className="text-xs font-semibold text-indigo-500">
-                Multi-Tenant Voice AI Orchestrator
+                Voice AI Orchestrator
               </p>
               <p className="text-xs v-text-secondary mt-0.5">
-                Vapi PSTN + Browser WebRTC + LangGraph Evaluation Active
+                Browser Calling · Phone Calling · AI Evaluation
               </p>
             </div>
             <div className="space-y-3 divide-y v-border text-xs">
               <div className="flex justify-between items-center pt-2">
-                <span className="v-text-muted">Active Tenant Spaces</span>
+                <span className="v-text-muted">Workspaces</span>
                 <span className="font-semibold v-text-primary tabular-nums">
                   {companies.length}
                 </span>
               </div>
               <div className="flex justify-between items-center pt-2">
-                <span className="v-text-muted">LangGraph Pipeline Nodes</span>
-                <span className="font-semibold text-emerald-500">5 Nodes + Fallbacks</span>
+                <span className="v-text-muted">Evaluation Engine</span>
+                <span className="font-semibold text-emerald-500">Active</span>
               </div>
               <div className="flex justify-between items-center pt-2">
-                <span className="v-text-muted">Real-Time Sync</span>
-                <span className="font-semibold v-text-primary">{effectiveWsStatus}</span>
+                <span className="v-text-muted">Live Sync</span>
+                <span className="font-semibold v-text-primary capitalize">{effectiveWsStatus}</span>
               </div>
             </div>
           </div>

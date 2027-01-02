@@ -84,7 +84,7 @@ const AuthForm = ({ onAuthSuccess }) => {
           <div className="relative z-10 my-auto py-8 space-y-6">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs font-medium text-cyan-200">
               <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
-              Multi-Tenant Autonomous Voice Pipeline
+              AI Voice Calling
             </div>
 
             <h2 className="font-display text-3xl font-semibold leading-tight tracking-tight text-white">
@@ -92,7 +92,7 @@ const AuthForm = ({ onAuthSuccess }) => {
             </h2>
 
             <p className="text-sm text-slate-300 leading-relaxed max-w-md">
-              Launch outbound Vapi phone campaigns, test prompts via browser WebRTC, and route every conversation through a 5-node forensic LangGraph evaluation engine.
+              Run browser or phone conversations, capture transcripts automatically, and review clear AI qualification scores in one workspace.
             </p>
 
             {/* Acoustic Telemetry Preview Card */}
@@ -130,8 +130,8 @@ const AuthForm = ({ onAuthSuccess }) => {
                   <span className="font-semibold text-cyan-300 mt-0.5 block">&ge; 0.60 Auto</span>
                 </div>
                 <div className="bg-white/5 rounded-xl p-2.5 border border-white/5">
-                  <span className="text-slate-400 block">Realtime Sync</span>
-                  <span className="font-semibold text-blue-300 mt-0.5 block">WebSocket</span>
+                  <span className="text-slate-400 block">Live Updates</span>
+                  <span className="font-semibold text-blue-300 mt-0.5 block">Real-time</span>
                 </div>
               </div>
             </div>
@@ -141,11 +141,11 @@ const AuthForm = ({ onAuthSuccess }) => {
           <div className="relative z-10 flex items-center justify-between text-xs text-slate-400 border-t border-white/10 pt-5">
             <span className="flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-              LangGraph + Groq LPU
+              Smart Scoring
             </span>
             <span className="flex items-center gap-1.5">
               <Activity className="w-3.5 h-3.5 text-teal-400" />
-              Vapi PSTN &amp; WebRTC
+              Live Voice Calls
             </span>
           </div>
         </div>
@@ -175,7 +175,7 @@ const AuthForm = ({ onAuthSuccess }) => {
             <p className="text-xs sm:text-sm v-text-secondary mt-1.5 leading-relaxed">
               {isLogin
                 ? 'Sign in to orchestrate outbound campaigns and monitor live voice evaluations.'
-                : 'Register your operator account to start managing multi-tenant voice agents.'}
+                : 'Create your account to start managing voice agents and campaigns.'}
             </p>
           </div>
 
@@ -266,7 +266,7 @@ const AuthForm = ({ onAuthSuccess }) => {
                   <span>Authenticating...</span>
                 </>
               ) : isLogin ? (
-                'Sign In to Studio'
+                'Sign In'
               ) : (
                 'Create Account'
               )}
