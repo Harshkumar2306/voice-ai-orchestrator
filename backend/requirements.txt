@@ -12,3 +12,4 @@ langchain-groq
 bcrypt
 pyjwt
 mongomock-motor
+edge-tts

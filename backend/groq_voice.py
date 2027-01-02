@@ -22,9 +22,19 @@ GROQ_API_BASE = "https://api.groq.com/openai/v1"
 DEFAULT_STT_MODEL = "whisper-large-v3-turbo"
 DEFAULT_LLM_MODEL = "openai/gpt-oss-20b"
 DEFAULT_TTS_MODEL = "canopylabs/orpheus-v1-english"
-DEFAULT_TTS_VOICE = "hannah"
+DEFAULT_TTS_VOICE = "diana"
 
-ALLOWED_TTS_VOICES = ("hannah", "autumn", "diana", "austin", "daniel", "troy")
+ALLOWED_TTS_VOICES = ("diana", "daniel", "autumn", "austin", "hannah", "troy")
+
+# Free neural voice fallback mapping (used automatically if primary TTS is unavailable/limited).
+EDGE_TTS_VOICE_MAP = {
+    "diana": "en-US-AvaMultilingualNeural",
+    "autumn": "en-US-EmmaMultilingualNeural",
+    "hannah": "en-US-AriaNeural",
+    "daniel": "en-US-AndrewMultilingualNeural",
+    "austin": "en-US-BrianMultilingualNeural",
+    "troy": "en-US-GuyNeural",
+}
 MAX_TTS_CHUNK_CHARS = 190  # Orpheus enforces a 200-character limit per request.
 MAX_AUDIO_BYTES = 15 * 1024 * 1024  # 15 MB safety cap (Groq free tier max is 25 MB).
 
@@ -494,12 +504,32 @@ async def generate_voice_reply(
             await http.aclose()
 
 
+async def _edge_tts_synthesize(text: str, voice: str) -> Optional[bytes]:
+    """Synthesize natural neural MP3 audio via edge-tts as a free high-quality fallback."""
+    clean = _clean_for_speech(text)
+    if not clean:
+        return None
+    try:
+        import edge_tts
+    except ImportError:
+        return None
+
+    edge_voice = EDGE_TTS_VOICE_MAP.get(voice, EDGE_TTS_VOICE_MAP[DEFAULT_TTS_VOICE])
+    communicate = edge_tts.Communicate(clean, edge_voice, rate="+2%")
+    buf = io.BytesIO()
+    async for chunk in communicate.stream():
+        if chunk.get("type") == "audio" and chunk.get("data"):
+            buf.write(chunk["data"])
+    data = buf.getvalue()
+    return data if data else None
+
+
 async def synthesize_speech(
     text: str,
     voice: Optional[str] = None,
     client: Optional[httpx.AsyncClient] = None,
 ) -> dict[str, Any]:
-    """Synthesize spoken WAV audio via Groq Orpheus TTS with graceful browser fallback."""
+    """Synthesize natural speech: Orpheus WAV -> neural MP3 fallback -> browser fallback."""
     chosen_voice = resolve_voice(voice)
     model = _tts_model()
     chunks = _split_tts_chunks(text)
@@ -515,75 +545,81 @@ async def synthesize_speech(
             "latency_ms": 0,
         }
 
-    api_key = _groq_api_key()
-    if not api_key:
-        return {
-            "audio_base64": None,
-            "mime_type": None,
-            "voice": chosen_voice,
-            "model": model,
-            "tts_source": "browser_fallback",
-            "tts_error": "GROQ_API_KEY is not configured.",
-            "latency_ms": 0,
-        }
-
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }
-
-    owns_client = client is None
-    http = client or httpx.AsyncClient(timeout=30.0)
     started = time.perf_counter()
-    try:
-        wav_blobs: list[bytes] = []
-        for chunk in chunks:
-            response = await http.post(
-                f"{GROQ_API_BASE}/audio/speech",
-                headers=headers,
-                json={
-                    "model": model,
-                    "voice": chosen_voice,
-                    "input": chunk,
-                    "response_format": "wav",
-                },
-            )
-            if response.status_code != 200:
-                err_msg = _extract_error_message(response)
+    orpheus_error: Optional[str] = None
+    api_key = _groq_api_key()
+
+    if api_key:
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        }
+        owns_client = client is None
+        http = client or httpx.AsyncClient(timeout=30.0)
+        try:
+            wav_blobs: list[bytes] = []
+            failed = False
+            for chunk in chunks:
+                response = await http.post(
+                    f"{GROQ_API_BASE}/audio/speech",
+                    headers=headers,
+                    json={
+                        "model": model,
+                        "voice": chosen_voice,
+                        "input": chunk,
+                        "response_format": "wav",
+                    },
+                )
+                if response.status_code != 200:
+                    orpheus_error = _extract_error_message(response)
+                    failed = True
+                    break
+                wav_blobs.append(response.content)
+
+            if not failed and wav_blobs:
+                combined = _concat_wav_chunks(wav_blobs)
                 return {
-                    "audio_base64": None,
-                    "mime_type": None,
+                    "audio_base64": base64.b64encode(combined).decode("ascii"),
+                    "mime_type": "audio/wav",
                     "voice": chosen_voice,
                     "model": model,
-                    "tts_source": "browser_fallback",
-                    "tts_error": err_msg,
+                    "tts_source": "groq_orpheus",
+                    "tts_error": None,
                     "latency_ms": int(round((time.perf_counter() - started) * 1000)),
                 }
-            wav_blobs.append(response.content)
+        except Exception as exc:
+            orpheus_error = type(exc).__name__
+        finally:
+            if owns_client:
+                await http.aclose()
+    else:
+        orpheus_error = "Voice key not configured."
 
-        combined = _concat_wav_chunks(wav_blobs)
-        return {
-            "audio_base64": base64.b64encode(combined).decode("ascii"),
-            "mime_type": "audio/wav",
-            "voice": chosen_voice,
-            "model": model,
-            "tts_source": "groq_orpheus",
-            "tts_error": None,
-            "latency_ms": int(round((time.perf_counter() - started) * 1000)),
-        }
-    except Exception as exc:
-        return {
-            "audio_base64": None,
-            "mime_type": None,
-            "voice": chosen_voice,
-            "model": model,
-            "tts_source": "browser_fallback",
-            "tts_error": type(exc).__name__,
-            "latency_ms": int(round((time.perf_counter() - started) * 1000)),
-        }
-    finally:
-        if owns_client:
-            await http.aclose()
+    # Tier 2: Free neural MP3 voice (sounds far more natural than default browser TTS).
+    try:
+        neural_mp3 = await _edge_tts_synthesize(" ".join(chunks), chosen_voice)
+        if neural_mp3:
+            return {
+                "audio_base64": base64.b64encode(neural_mp3).decode("ascii"),
+                "mime_type": "audio/mpeg",
+                "voice": chosen_voice,
+                "model": "neural_voice",
+                "tts_source": "neural_fallback",
+                "tts_error": None,
+                "latency_ms": int(round((time.perf_counter() - started) * 1000)),
+            }
+    except Exception:
+        pass
+
+    return {
+        "audio_base64": None,
+        "mime_type": None,
+        "voice": chosen_voice,
+        "model": model,
+        "tts_source": "browser_fallback",
+        "tts_error": orpheus_error,
+        "latency_ms": int(round((time.perf_counter() - started) * 1000)),
+    }
 
 
 def format_transcript(history: list[dict[str, str]]) -> str:

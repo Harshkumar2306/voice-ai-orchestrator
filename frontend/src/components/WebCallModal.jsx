@@ -25,7 +25,45 @@ import {
   startWebCall,
 } from '../api';
 
-const DEFAULT_VOICES = ['hannah', 'autumn', 'diana', 'austin', 'daniel', 'troy'];
+const DEFAULT_VOICES = ['diana', 'daniel', 'autumn', 'austin', 'hannah', 'troy'];
+
+const VOICE_LABELS = {
+  diana: 'Diana — Professional',
+  daniel: 'Daniel — Calm & Clear',
+  autumn: 'Autumn — Warm',
+  austin: 'Austin — Deep',
+  hannah: 'Hannah — Friendly',
+  troy: 'Troy — Upbeat',
+};
+
+const pickBestBrowserVoice = () => {
+  if (typeof window === 'undefined' || !window.speechSynthesis) return null;
+  const voices = window.speechSynthesis.getVoices?.() || [];
+  if (!voices.length) return null;
+  const preferredNames = [
+    'ava',
+    'allison',
+    'zoe',
+    'aria',
+    'emma',
+    'jenny',
+    'samantha',
+    'karen',
+    'google us english',
+    'google uk english female',
+    'natural',
+    'neural',
+    'enhanced',
+    'premium',
+  ];
+  const english = voices.filter((v) => /^en(-|_)/i.test(v.lang || ''));
+  const pool = english.length ? english : voices;
+  for (const hint of preferredNames) {
+    const match = pool.find((v) => (v.name || '').toLowerCase().includes(hint));
+    if (match) return match;
+  }
+  return pool[0] || null;
+};
 
 const STAGE_META = {
   idle: { label: 'Ready', tone: 'v-text-muted bg-slate-500/10 border-slate-500/20' },
@@ -110,7 +148,7 @@ const WebCallModal = ({
   const customerId = customer?._id || '';
 
   const [statusMeta, setStatusMeta] = useState(null);
-  const [voice, setVoice] = useState('hannah');
+  const [voice, setVoice] = useState('diana');
   const [saveToCrm, setSaveToCrm] = useState(Boolean(customerId));
   const [handsFree, setHandsFree] = useState(true);
   const [stage, setStage] = useState('idle');
@@ -288,7 +326,10 @@ const WebCallModal = ({
               if (audioElRef.current === audio) audioElRef.current = null;
               if (typeof window !== 'undefined' && window.speechSynthesis && text) {
                 const utter = new SpeechSynthesisUtterance(text);
-                utter.rate = 1.02;
+                const chosen = pickBestBrowserVoice();
+                if (chosen) utter.voice = chosen;
+                utter.rate = 0.98;
+                utter.pitch = 1.0;
                 utter.onend = () => resolve();
                 utter.onerror = () => resolve();
                 window.speechSynthesis.speak(utter);
@@ -301,7 +342,10 @@ const WebCallModal = ({
               audioElRef.current = null;
               if (typeof window !== 'undefined' && window.speechSynthesis && text) {
                 const utter = new SpeechSynthesisUtterance(text);
-                utter.rate = 1.02;
+                const chosen = pickBestBrowserVoice();
+                if (chosen) utter.voice = chosen;
+                utter.rate = 0.98;
+                utter.pitch = 1.0;
                 utter.onend = () => resolve();
                 utter.onerror = () => resolve();
                 window.speechSynthesis.speak(utter);
@@ -317,7 +361,10 @@ const WebCallModal = ({
 
         if (typeof window !== 'undefined' && window.speechSynthesis && text) {
           const utter = new SpeechSynthesisUtterance(text);
-          utter.rate = 1.02;
+          const chosen = pickBestBrowserVoice();
+          if (chosen) utter.voice = chosen;
+          utter.rate = 0.98;
+          utter.pitch = 1.0;
           utter.onend = () => resolve();
           utter.onerror = () => resolve();
           window.speechSynthesis.speak(utter);
@@ -798,7 +845,7 @@ const WebCallModal = ({
                     >
                       {voiceList.map((v) => (
                         <option key={v} value={v}>
-                          {v.charAt(0).toUpperCase() + v.slice(1)}
+                          {VOICE_LABELS[v] || (v.charAt(0).toUpperCase() + v.slice(1))}
                         </option>
                       ))}
                     </select>
