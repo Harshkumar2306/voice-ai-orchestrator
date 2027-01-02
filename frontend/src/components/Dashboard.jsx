@@ -519,7 +519,7 @@ const Dashboard = ({
     ringCircumference - (Math.min(Math.max(conversionRate, 0), 100) / 100) * ringCircumference;
 
   return (
-    <div className="space-y-2.5 flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden lg:h-full">
+    <div className="v-desktop-pane space-y-2.5 flex-1 flex flex-col">
       {/* Campaign Top Control Card */}
       <div className="v-surface rounded-xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 relative z-20 shrink-0">
         <div className="absolute top-0 left-0 w-1 h-full rounded-l-xl bg-gradient-to-b from-blue-600 via-cyan-500 to-teal-400" />
@@ -541,22 +541,22 @@ const Dashboard = ({
           </p>
         </div>
 
-        {/* Workspace Picker (visible < lg, synced cleanly with Sidebar) + Refresh */}
-        <div className="flex items-center gap-2 w-full md:w-auto">
+        {/* Workspace Picker (visible < lg, synced cleanly with Sidebar) + Web Call + Refresh */}
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
           <SelectMenu
             value={selectedCompanyId}
             onChange={(val) => onSelectCompany?.(val)}
             options={companies.map((c) => ({ value: c._id, label: c.name }))}
             placeholder="Select Tenant Space"
             icon={Building2}
-            className="flex-1 md:w-56 lg:hidden"
+            className="flex-1 min-w-[140px] md:w-52 lg:hidden"
             ariaLabel="Select workspace"
           />
 
           {selectedCompany && (
-            <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg v-surface-muted text-xs font-medium v-text-secondary">
-              <Building2 className="w-3.5 h-3.5 text-blue-500" />
-              <span>{selectedCompany.name}</span>
+            <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg v-surface-muted text-xs font-medium v-text-secondary max-w-[180px]">
+              <Building2 className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+              <span className="truncate">{selectedCompany.name}</span>
             </div>
           )}
 
@@ -564,7 +564,7 @@ const Dashboard = ({
             <button
               type="button"
               onClick={() => openWebCall(null)}
-              className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-blue-600 via-cyan-600 to-teal-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs hover:shadow-md transition-all active:scale-95 shrink-0"
+              className="px-3 h-9 rounded-lg bg-gradient-to-r from-blue-600 via-cyan-600 to-teal-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs hover:shadow-md transition-all active:scale-95 shrink-0 whitespace-nowrap"
               title="Start a live Groq browser voice call"
             >
               <Mic className="w-3.5 h-3.5" />
@@ -577,7 +577,7 @@ const Dashboard = ({
               fetchCustomers(selectedCompanyId);
               fetchAnalytics(selectedCompanyId);
             }}
-            className="p-2 v-surface-muted v-text-secondary hover:text-blue-500 rounded-lg transition-all active:scale-95 shrink-0 flex items-center justify-center"
+            className="w-9 h-9 v-surface-muted v-text-secondary hover:text-blue-500 rounded-lg transition-all active:scale-95 shrink-0 flex items-center justify-center"
             title="Refresh Leads & Analytics"
             aria-label="Refresh Data"
           >
@@ -682,7 +682,7 @@ const Dashboard = ({
           </div>
 
           {/* Conversion Telemetry Card */}
-          <div className="col-span-2 sm:col-span-4 h-full v-surface rounded-xl px-3.5 py-2 sm:py-2.5 flex items-center gap-3">
+          <div className="col-span-2 sm:col-span-4 xl:col-span-4 h-full v-surface rounded-xl px-3.5 py-2 sm:py-2.5 flex items-center gap-3">
             <div className="relative w-10 h-10 shrink-0 flex items-center justify-center">
               <svg className="w-10 h-10 -rotate-90" viewBox="0 0 40 40">
                 <circle
@@ -770,7 +770,7 @@ const Dashboard = ({
 
       {/* Main Directory Workbench */}
       {selectedCompanyId && (
-        <div className="v-surface rounded-2xl overflow-hidden flex flex-col flex-1 min-h-0">
+        <div className="v-surface rounded-2xl overflow-hidden flex flex-col flex-1 min-h-[300px]">
           {/* Toolbar */}
           <div className="border-b v-border p-3 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 v-surface-muted shrink-0">
             <div className="flex items-center gap-3">
@@ -896,7 +896,7 @@ const Dashboard = ({
           </div>
 
           {/* Table / Mobile Feed */}
-          <div className="overflow-x-auto lg:overflow-y-auto lg:flex-1 lg:min-h-0 custom-scrollbar">
+          <div className="v-desktop-scroll custom-scrollbar">
             {loading && customers.length === 0 ? (
               <div className="p-10 flex flex-col items-center justify-center">
                 <Loader2 className="w-8 h-8 text-blue-500 animate-spin mb-3" />
@@ -977,8 +977,8 @@ const Dashboard = ({
                           onClick={() => openLeadModal(customer)}
                           className="v-row-hover transition-colors group cursor-pointer"
                         >
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            <div className="flex items-center gap-3">
+                          <td className="px-3 xl:px-4 py-3 whitespace-nowrap">
+                            <div className="flex items-center gap-2.5 max-w-[220px]">
                               <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-500/15 to-teal-500/20 border v-border flex items-center justify-center text-blue-600 font-semibold text-xs uppercase shrink-0">
                                 {customer.name.charAt(0)}
                               </div>
@@ -995,7 +995,7 @@ const Dashboard = ({
                             </div>
                           </td>
 
-                          <td className="px-4 py-3 whitespace-nowrap">
+                          <td className="px-3 xl:px-4 py-3 whitespace-nowrap">
                             <div className="flex items-center gap-1.5 text-xs v-text-secondary font-medium font-mono">
                               <Phone className="w-3.5 h-3.5 v-text-muted shrink-0" />
                               {customer.phone_number}
@@ -1480,7 +1480,7 @@ const Dashboard = ({
             onClick={() => setShowAddLeadModal(false)}
           >
             <div
-              className="v-surface-elevated rounded-2xl w-full max-w-lg p-6 relative"
+              className="v-surface-elevated rounded-2xl w-full max-w-lg max-h-[92dvh] overflow-y-auto custom-scrollbar p-5 sm:p-6 relative"
               onClick={(e) => e.stopPropagation()}
             >
               <button

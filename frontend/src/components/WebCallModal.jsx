@@ -735,7 +735,7 @@ const WebCallModal = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-4 border-b v-border bg-gradient-to-r from-slate-950 via-blue-950 to-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 py-3 sm:px-5 sm:py-4 border-b v-border bg-gradient-to-r from-slate-950 via-blue-950 to-slate-900 text-white flex items-center justify-between gap-2 sm:gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center shrink-0">
               <Radio className={`w-5 h-5 text-cyan-300 ${inCall ? 'animate-pulse' : ''}`} />
@@ -767,7 +767,7 @@ const WebCallModal = ({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-5 space-y-4">
+        <div className="flex-1 overflow-y-auto custom-scrollbar p-3.5 sm:p-5 space-y-3 sm:space-y-4">
           {statusMeta && !statusMeta.configured && (
             <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 text-xs flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -849,7 +849,7 @@ const WebCallModal = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
                 {[
                   ['Speech to Text', activeModels.stt || 'whisper-large-v3-turbo'],
                   ['Reasoning LLM', activeModels.llm || 'openai/gpt-oss-20b'],
@@ -985,7 +985,7 @@ const WebCallModal = ({
 
           {/* Live Transcript */}
           {history.length > 0 && (
-            <div className="space-y-2 max-h-60 overflow-y-auto custom-scrollbar pr-1">
+            <div className="space-y-2 max-h-40 sm:max-h-60 overflow-y-auto custom-scrollbar pr-1">
               {history.map((msg, idx) => {
                 const isAi = msg.role === 'assistant';
                 return (
@@ -1097,7 +1097,7 @@ const WebCallModal = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="px-5 py-3.5 border-t v-border v-surface-muted flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 py-3 sm:px-5 sm:py-3.5 border-t v-border v-surface-muted flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="text-[11px] v-text-muted flex items-center gap-1.5">
             {stage === 'ending' ? (
               <>

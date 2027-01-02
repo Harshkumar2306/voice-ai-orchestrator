@@ -568,32 +568,32 @@ function App() {
   };
 
   return (
-    <div className="min-h-[100dvh] lg:h-[100dvh] v-shell-bg flex flex-col relative lg:overflow-hidden">
+    <div className="v-desktop-shell v-shell-bg flex flex-col relative overflow-x-clip">
       {/* Global Top Command Bar */}
       <header className="v-header sticky top-0 z-30 shrink-0">
-        <div className="max-w-[1440px] mx-auto px-3.5 sm:px-6 h-15 sm:h-16 flex items-center justify-between gap-3">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3">
           {/* Left: Mobile Drawer Trigger + Brand */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               onClick={() => setShowMobileMenu(!showMobileMenu)}
-              className="p-2 -ml-1 rounded-xl v-text-muted hover:text-blue-500 v-row-hover lg:hidden transition-colors"
+              className="p-2 -ml-1 rounded-xl v-text-muted hover:text-blue-500 v-row-hover lg:hidden transition-colors shrink-0"
               aria-label="Toggle navigation"
             >
               <Menu className="w-5 h-5" />
             </button>
 
             <div
-              className="flex items-center gap-2.5 cursor-pointer group shrink-0"
+              className="flex items-center gap-2 sm:gap-2.5 cursor-pointer group shrink-0"
               onClick={() => setActiveTab('campaigns')}
             >
-              <div className="w-9 h-9 bg-gradient-to-br from-blue-600 via-cyan-500 to-teal-400 rounded-xl flex items-center justify-center shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform">
+              <div className="w-8 h-8 sm:w-9 sm:h-9 bg-gradient-to-br from-blue-600 via-cyan-500 to-teal-400 rounded-xl flex items-center justify-center shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform shrink-0">
                 <Mic className="w-4 h-4 text-white" />
               </div>
-              <div className="hidden xs:block sm:block">
-                <h1 className="font-display text-sm sm:text-base font-semibold v-text-primary tracking-tight leading-none">
+              <div className="min-w-0">
+                <h1 className="font-display text-sm sm:text-base font-semibold v-text-primary tracking-tight leading-none whitespace-nowrap">
                   Voice AI
                 </h1>
-                <p className="text-[10px] uppercase font-medium v-text-muted tracking-[0.14em] leading-none mt-1">
+                <p className="hidden sm:block text-[10px] uppercase font-medium v-text-muted tracking-[0.14em] leading-none mt-1">
                   Orchestrator
                 </p>
               </div>
@@ -631,11 +631,11 @@ function App() {
           </div>
 
           {/* Right Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {/* Quick Theme Switch */}
             <button
               onClick={() => handleToggleSetting('dark_mode')}
-              className="w-9 h-9 rounded-xl v-text-muted hover:text-blue-500 v-row-hover flex items-center justify-center transition-colors"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl v-text-muted hover:text-blue-500 v-row-hover flex items-center justify-center transition-colors shrink-0"
               aria-label="Toggle dark mode"
               title={settings.dark_mode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
             >
@@ -646,7 +646,7 @@ function App() {
             <div className="relative" ref={notifRef}>
               <button
                 onClick={() => setShowNotifications(!showNotifications)}
-                className={`relative w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
+                className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center transition-colors shrink-0 ${
                   showNotifications
                     ? 'bg-blue-500/15 text-blue-600'
                     : 'v-text-muted hover:text-blue-500 v-row-hover'
@@ -655,14 +655,14 @@ function App() {
               >
                 <Bell className="w-4 h-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1 right-1 min-w-[16px] h-[16px] px-1 text-[10px] font-semibold bg-rose-500 text-white rounded-full flex items-center justify-center shadow-sm">
+                  <span className="absolute top-0.5 right-0.5 min-w-[16px] h-[16px] px-1 text-[10px] font-semibold bg-rose-500 text-white rounded-full flex items-center justify-center shadow-sm">
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 )}
               </button>
 
               {showNotifications && (
-                <div className="absolute right-0 mt-2 w-[calc(100vw-2rem)] sm:w-80 rounded-2xl v-surface-elevated overflow-hidden z-50 animate-fade-in">
+                <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-80 max-h-[calc(100dvh-5rem)] rounded-2xl v-surface-elevated overflow-hidden z-50 animate-fade-in flex flex-col">
                   <div className="p-3.5 border-b v-border v-surface-muted flex justify-between items-center">
                     <div className="flex items-center gap-2">
                       <Bell className="w-4 h-4 text-blue-500" />
@@ -744,7 +744,7 @@ function App() {
             {/* Settings */}
             <button
               onClick={() => setShowSettings(true)}
-              className="w-9 h-9 v-text-muted hover:text-blue-500 v-row-hover rounded-xl flex items-center justify-center transition-colors"
+              className="w-8 h-8 sm:w-9 sm:h-9 v-text-muted hover:text-blue-500 v-row-hover rounded-xl flex items-center justify-center transition-colors shrink-0"
               aria-label="Settings"
               title="Settings"
             >
@@ -755,7 +755,7 @@ function App() {
             <div className="relative" ref={profileRef}>
               <button
                 onClick={() => setShowProfile(!showProfile)}
-                className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600/15 via-cyan-500/15 to-teal-500/20 flex items-center justify-center border v-border hover:border-blue-400 transition-all"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-blue-600/15 via-cyan-500/15 to-teal-500/20 flex items-center justify-center border v-border hover:border-blue-400 transition-all shrink-0"
                 aria-label="User Profile"
               >
                 <span className="text-blue-600 font-semibold text-xs">
@@ -764,7 +764,7 @@ function App() {
               </button>
 
               {showProfile && (
-                <div className="absolute right-0 mt-2 w-60 rounded-2xl v-surface-elevated py-2 z-50 animate-fade-in">
+                <div className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl v-surface-elevated py-2 z-50 animate-fade-in">
                   <div className="px-4 py-3 border-b v-border v-surface-muted -mt-2 mb-1.5">
                     <p className="text-xs font-semibold truncate v-text-primary">
                       {user.full_name}
@@ -814,7 +814,7 @@ function App() {
             className="fixed inset-0 bg-black/50 backdrop-blur-xs"
             onClick={() => setShowMobileMenu(false)}
           />
-          <div className="relative w-72 max-w-[82vw] v-surface-elevated h-full p-5 flex flex-col z-10 border-r v-border">
+          <div className="relative w-72 max-w-[82vw] v-surface-elevated h-full p-5 flex flex-col z-10 border-r v-border overflow-y-auto custom-scrollbar">
             <div className="flex items-center justify-between pb-4 border-b v-border">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-teal-500 flex items-center justify-center text-white">
@@ -893,10 +893,10 @@ function App() {
       )}
 
       {/* Main Workspace Frame */}
-      <div className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 pt-3 pb-20 lg:pb-4 sm:pt-4 flex gap-5 lg:overflow-hidden lg:min-h-0">
+      <div className="v-desktop-frame v-main-safe-pad flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 pt-3 sm:pt-4 flex gap-5">
         {/* Unified Desktop Command Sidebar */}
-        <aside className="hidden lg:flex w-64 shrink-0">
-          <div className="v-surface rounded-2xl p-3.5 flex flex-col justify-between w-full h-full">
+        <aside className="hidden lg:flex w-64 shrink-0 min-h-0">
+          <div className="v-surface rounded-2xl p-3.5 flex flex-col justify-between w-full h-full overflow-y-auto custom-scrollbar">
             <div className="space-y-4">
               {/* Tenant Space Switcher */}
               <div className="pb-3.5 border-b v-border space-y-2.5 relative z-20">
@@ -981,7 +981,7 @@ function App() {
         </aside>
 
         {/* Active Page Canvas */}
-        <main className="flex-1 min-w-0 flex flex-col lg:overflow-hidden lg:h-full lg:min-h-0">
+        <main className="v-desktop-pane flex-1 min-w-0 flex flex-col">
           {activeTab === 'campaigns' && (
             <Dashboard
               selectedCampaigns={user.capabilities?.selected_campaigns === true}
@@ -1017,7 +1017,7 @@ function App() {
       </div>
 
       {/* Mobile Bottom Navigation Dock */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 lg:hidden v-header border-t v-border px-2 py-1.5 flex items-center justify-around">
+      <nav className="v-safe-bottom fixed bottom-0 left-0 right-0 z-30 lg:hidden v-header border-t v-border px-2 pt-1.5 flex items-center justify-around">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
@@ -1043,7 +1043,7 @@ function App() {
           onClick={() => setShowSettings(false)}
         >
           <div
-            className="rounded-2xl v-surface-elevated w-full max-w-md p-6 relative"
+            className="rounded-2xl v-surface-elevated w-full max-w-md max-h-[90dvh] overflow-y-auto custom-scrollbar p-5 sm:p-6 relative"
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -1107,7 +1107,7 @@ function App() {
           onClick={() => setShowNewCompanyModal(false)}
         >
           <div
-            className="w-full max-w-md p-6 rounded-2xl v-surface-elevated relative"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto custom-scrollbar p-5 sm:p-6 rounded-2xl v-surface-elevated relative"
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -1185,7 +1185,7 @@ function App() {
           }}
         >
           <div
-            className="w-full max-w-md p-6 rounded-2xl v-surface-elevated relative"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto custom-scrollbar p-5 sm:p-6 rounded-2xl v-surface-elevated relative"
             onClick={(e) => e.stopPropagation()}
           >
             <button
@@ -1316,7 +1316,7 @@ function App() {
           onClick={() => setShowBillingModal(false)}
         >
           <div
-            className="w-full max-w-md p-6 rounded-2xl v-surface-elevated relative"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto custom-scrollbar p-5 sm:p-6 rounded-2xl v-surface-elevated relative"
             onClick={(e) => e.stopPropagation()}
           >
             <button

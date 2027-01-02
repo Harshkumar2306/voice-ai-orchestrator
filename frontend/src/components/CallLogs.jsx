@@ -531,7 +531,7 @@ const CallLogs = ({
   };
 
   return (
-    <div className="space-y-2.5 flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden lg:h-full animate-fade-in">
+    <div className="v-desktop-pane space-y-2.5 flex-1 flex flex-col animate-fade-in">
       {/* Header */}
       <div className="v-surface rounded-xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 relative z-20 shrink-0">
         <div className="absolute top-0 left-0 w-1 h-full rounded-l-xl bg-gradient-to-b from-orange-500 to-amber-400" />
@@ -575,7 +575,7 @@ const CallLogs = ({
       )}
 
       {/* Main Container */}
-      <div className="v-surface rounded-2xl flex-1 lg:min-h-0 flex flex-col relative">
+      <div className="v-surface rounded-2xl flex-1 min-h-[300px] flex flex-col relative">
         {/* Filter Bar */}
         <div className="border-b v-border rounded-t-2xl p-3 sm:p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 v-surface-muted shrink-0 relative z-10">
           <div className="relative flex-1 max-w-sm">
@@ -591,12 +591,12 @@ const CallLogs = ({
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Sentiment Chips */}
-            <div className="flex items-center gap-1 px-1 h-9 v-input rounded-xl">
+            <div className="flex flex-wrap items-center gap-1 p-1 min-h-9 v-input rounded-xl">
               {['ALL', 'POSITIVE', 'NEUTRAL', 'NEGATIVE'].map((s) => (
                 <button
                   key={s}
                   onClick={() => setSentimentFilter(s)}
-                  className={`px-2.5 h-7 rounded-lg text-[11px] font-semibold transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap ${
                     sentimentFilter === s
                       ? 'bg-orange-500 text-white'
                       : 'v-text-muted v-row-hover'
@@ -621,7 +621,7 @@ const CallLogs = ({
                 { value: 'FAILED', label: 'Failed' },
               ]}
               align="right"
-              className="shrink-0 min-w-[148px]"
+              className="flex-1 sm:flex-none sm:min-w-[148px]"
               ariaLabel="Filter by call outcome"
             />
           </div>
@@ -658,9 +658,9 @@ const CallLogs = ({
             </p>
           </div>
         ) : (
-          <div className="flex-1 lg:min-h-0 flex lg:overflow-hidden">
+          <div className="flex-1 min-h-[320px] flex v-desktop-pane">
             {/* Desktop Split Master List + Mobile Accordions */}
-            <div className="w-full lg:w-[360px] xl:w-[400px] lg:border-r v-border lg:overflow-y-auto custom-scrollbar divide-y v-border shrink-0">
+            <div className="w-full lg:w-[340px] xl:w-[390px] lg:border-r v-border lg:overflow-y-auto custom-scrollbar divide-y v-border shrink-0">
               {filteredLogs.map((log, index) => {
                 const key = getLogKey(log, index);
                 const isSelectedDesktop =

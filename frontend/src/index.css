@@ -56,6 +56,66 @@ body {
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overflow-x: clip;
+  max-width: 100%;
+}
+
+/* Lock outer split-pane scrolling ONLY on tall desktop viewports.
+   On phones, tablets, landscape phones, and short laptops, allow full page scroll
+   so KPI cards, tables, and action buttons are never clipped off-screen. */
+.v-desktop-shell {
+  min-height: 100dvh;
+}
+
+.v-desktop-frame {
+  min-height: 0;
+}
+
+.v-desktop-pane {
+  min-height: 0;
+}
+
+.v-desktop-scroll {
+  overflow-x: auto;
+}
+
+@media (min-width: 1024px) and (min-height: 760px) {
+  .v-desktop-shell {
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .v-desktop-frame {
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  .v-desktop-pane {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .v-desktop-scroll {
+    flex: 1 1 0%;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+.v-safe-bottom {
+  padding-bottom: max(0.375rem, env(safe-area-inset-bottom));
+}
+
+.v-main-safe-pad {
+  padding-bottom: calc(4.75rem + env(safe-area-inset-bottom));
+}
+
+@media (min-width: 1024px) {
+  .v-main-safe-pad {
+    padding-bottom: 1rem;
+  }
 }
 
 .font-display {
@@ -211,8 +271,7 @@ select {
 }
 
 @media (max-width: 768px) {
-  button,
-  input,
+  input:not([type="checkbox"]):not([type="radio"]),
   select {
     min-height: 38px;
   }

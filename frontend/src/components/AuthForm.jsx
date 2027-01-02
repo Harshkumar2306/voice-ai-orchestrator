@@ -47,10 +47,10 @@ const AuthForm = ({ onAuthSuccess }) => {
 
 
   return (
-    <div className="min-h-[100dvh] v-shell-bg flex items-center justify-center p-4 sm:p-6 relative overflow-hidden">
+    <div className="min-h-[100dvh] v-shell-bg flex items-center justify-center p-3 sm:p-6 relative overflow-x-clip">
       {/* Ambient acoustic glow */}
-      <div className="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-blue-500/15 blur-[110px] pointer-events-none" />
-      <div className="absolute -bottom-24 -right-24 w-96 h-96 rounded-full bg-teal-400/15 blur-[110px] pointer-events-none" />
+      <div className="absolute -top-24 -left-24 w-72 sm:w-96 h-72 sm:h-96 rounded-full bg-blue-500/15 blur-[110px] pointer-events-none" />
+      <div className="absolute -bottom-24 -right-24 w-72 sm:w-96 h-72 sm:h-96 rounded-full bg-teal-400/15 blur-[110px] pointer-events-none" />
 
       <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 rounded-3xl v-surface overflow-hidden relative z-10 animate-fade-in">
         {/* Left Brand Showcase (Desktop) */}

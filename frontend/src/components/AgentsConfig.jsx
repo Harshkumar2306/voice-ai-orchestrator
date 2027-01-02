@@ -100,7 +100,7 @@ const AgentsConfig = ({
   const approxTokens = Math.max(Math.ceil(charCount / 4), 0);
 
   return (
-    <div className="space-y-2.5 flex-1 flex flex-col lg:min-h-0 lg:overflow-hidden lg:h-full animate-fade-in">
+    <div className="v-desktop-pane space-y-2.5 flex-1 flex flex-col animate-fade-in">
       {/* Header */}
       <div className="v-surface rounded-xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 relative z-20 shrink-0">
         <div className="absolute top-0 left-0 w-1 h-full rounded-l-xl bg-gradient-to-b from-indigo-500 to-purple-500" />
@@ -150,7 +150,7 @@ const AgentsConfig = ({
       )}
 
       {selectedCompanyId && (
-        <div className="v-surface rounded-2xl p-4 sm:p-6 flex-1 lg:min-h-0 lg:overflow-y-auto custom-scrollbar space-y-6">
+        <div className="v-surface v-desktop-scroll rounded-2xl p-4 sm:p-6 flex-1 space-y-6">
           {/* Prompt Studio Header */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b v-border">
             <div>
