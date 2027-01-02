@@ -327,11 +327,11 @@ def _get_llm(model_override: Optional[str] = None, json_mode: bool = False):
 
     if os.getenv("GROQ_API_KEY"):
         from langchain_groq import ChatGroq
-        model_name = model_override or os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
+        model_name = model_override or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
         kwargs = {"model": model_name, "temperature": 0, "timeout": 20}
         if json_mode:
             kwargs["model_kwargs"] = {"response_format": {"type": "json_object"}}
-        source_tag = "groq_fast" if model_override and "8b" in model_override else "groq_primary"
+        source_tag = "groq_fast" if model_override and "20b" in model_override else "groq_primary"
         return ChatGroq(**kwargs), source_tag
 
     return None, "calibrated_heuristic"
@@ -1085,7 +1085,7 @@ async def evaluation_node(state: AgentState) -> AgentState:
     if primary_llm:
         candidate_models.append((primary_llm, primary_src))
     if os.getenv("GROQ_API_KEY"):
-        fast_llm, fast_src = _get_llm(model_override="llama-3.1-8b-instant", json_mode=True)
+        fast_llm, fast_src = _get_llm(model_override="openai/gpt-oss-20b", json_mode=True)
         if fast_llm:
             candidate_models.append((fast_llm, fast_src))
 

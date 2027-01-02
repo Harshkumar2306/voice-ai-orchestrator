@@ -41,6 +41,7 @@ MAX_AUDIO_BYTES = 15 * 1024 * 1024  # 15 MB safety cap (Groq free tier max is 25
 LLM_FALLBACK_ORDER = (
     "openai/gpt-oss-20b",
     "openai/gpt-oss-120b",
+    "qwen/qwen3.8-27b",
     "llama-3.3-70b-versatile",
     "llama-3.1-8b-instant",
 )
