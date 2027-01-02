@@ -187,4 +187,24 @@ export const simulateEvaluation = async (payload) => {
   return response.data;
 };
 
+export const getWebCallStatus = async () => {
+  const response = await api.get('/web-calls/status');
+  return response.data;
+};
+
+export const startWebCall = async (payload) => {
+  const response = await api.post('/web-calls/start', payload, { timeout: 45000 });
+  return response.data;
+};
+
+export const sendWebCallTurn = async (payload) => {
+  const response = await api.post('/web-calls/turn', payload, { timeout: 60000 });
+  return response.data;
+};
+
+export const completeWebCall = async (payload) => {
+  const response = await api.post('/web-calls/complete', payload, { timeout: 60000 });
+  return response.data;
+};
+
 export default api;

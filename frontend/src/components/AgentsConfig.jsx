@@ -159,7 +159,7 @@ const AgentsConfig = ({
                 {selectedCompany?.name || 'Agent'} — System Prompt
               </h3>
               <p className="text-xs v-text-muted mt-0.5">
-                Injected dynamically into Vapi voice assistants at dial time.
+                Injected dynamically into your AI voice agent for web and phone calls.
               </p>
             </div>
 
@@ -231,7 +231,7 @@ const AgentsConfig = ({
               <div className="rounded-2xl v-code-box p-4 space-y-2.5">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-indigo-500">
                   <Sparkles className="w-3.5 h-3.5" />
-                  Assembled Runtime System Message (sent to Vapi)
+                  Assembled Runtime System Message (sent to voice agent)
                 </div>
                 <pre className="text-xs sm:text-sm font-mono v-text-secondary whitespace-pre-wrap leading-relaxed">
                   {compiledPreview}

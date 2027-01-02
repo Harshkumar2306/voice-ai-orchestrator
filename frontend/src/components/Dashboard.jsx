@@ -1,4 +1,5 @@
 import CampaignReview, { PermissionPanel } from './CampaignReview';
+import WebCallModal from './WebCallModal';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -20,7 +21,6 @@ import {
   Plus,
   Loader2,
   Mic,
-  MicOff,
   Sparkles,
   Trash2,
   RotateCcw,
@@ -29,8 +29,6 @@ import {
   ChevronRight,
   Mail,
   Upload,
-  Volume2,
-  VolumeX,
   ArrowUpRight,
   Activity,
   X,
@@ -187,12 +185,6 @@ const parseBulkLines = (rawText) => {
   return parsed;
 };
 
-const formatDuration = (seconds) => {
-  const m = String(Math.floor(seconds / 60)).padStart(2, '0');
-  const s = String(seconds % 60).padStart(2, '0');
-  return `${m}:${s}`;
-};
-
 const Dashboard = ({
   companies = [],
   selectedCampaigns = false,
@@ -227,13 +219,10 @@ const Dashboard = ({
   const [addingLead, setAddingLead] = useState(false);
   const [addLeadError, setAddLeadError] = useState('');
 
-  // WebRTC Call State
-  const [webCallState, setWebCallState] = useState('inactive'); // 'inactive' | 'connecting' | 'active'
+  // Groq Web Call Modal State
+  const [webCallOpen, setWebCallOpen] = useState(false);
   const [activeWebCustomer, setActiveWebCustomer] = useState(null);
-  const [callSeconds, setCallSeconds] = useState(0);
-  const [isMuted, setIsMuted] = useState(false);
 
-  const vapiRef = useRef(null);
   const selectedCompanyIdRef = useRef(selectedCompanyId);
   useEffect(() => {
     selectedCompanyIdRef.current = selectedCompanyId;
@@ -290,136 +279,18 @@ const Dashboard = ({
     return undefined;
   }, [lastWsEvent, selectedCompanyId, fetchCustomers, fetchAnalytics]);
 
-  // WebRTC stopwatch timer
-  useEffect(() => {
-    if (webCallState !== 'active') return undefined;
-    const timer = setInterval(() => {
-      setCallSeconds((prev) => prev + 1);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [webCallState]);
-
-  // Vapi Web SDK listeners
-  useEffect(() => {
-    if (!import.meta.env.VITE_VAPI_PUBLIC_KEY) return undefined;
-    let disposed = false;
-
-    const onCallStart = () => {
-      setCallSeconds(0);
-      setWebCallState('active');
-      setIsMuted(false);
-    };
-    const onCallEnd = () => {
-      setWebCallState('inactive');
-      setActiveWebCustomer(null);
-      setCallSeconds(0);
-      setIsMuted(false);
-      const cid = selectedCompanyIdRef.current;
-      if (cid) {
-        setTimeout(() => {
-          fetchCustomers(cid);
-          fetchAnalytics(cid);
-        }, 2500);
-      }
-    };
-    const onError = (e) => {
-      setWebCallState('inactive');
-      setActiveWebCustomer(null);
-      setCallSeconds(0);
-      setIsMuted(false);
-      setError('Web call failed: ' + (e?.message || 'Connection error'));
-    };
-
-    import('@vapi-ai/web').then(({ default: module }) => {
-      if (disposed) return;
-      const Vapi = module.default || module;
-      const instance = new Vapi(import.meta.env.VITE_VAPI_PUBLIC_KEY);
-      vapiRef.current = instance;
-      instance.on('call-start', onCallStart);
-      instance.on('call-end', onCallEnd);
-      instance.on('error', onError);
-    }).catch(() => {
-      if (!disposed) setError('Browser audio could not load. Refresh to retry.');
-    });
-
-    return () => {
-      disposed = true;
-      const instance = vapiRef.current;
-      vapiRef.current = null;
-      if (!instance) return;
-      instance.off('call-start', onCallStart);
-      instance.off('call-end', onCallEnd);
-      instance.off('error', onError);
-      try {
-        instance.stop?.();
-      } catch {
-        // Ignore cleanup stop errors when call was already inactive
-      }
-    };
-  }, [fetchCustomers, fetchAnalytics]);
-
-  const handleWebCall = async (customer) => {
-    if (!import.meta.env.VITE_VAPI_PUBLIC_KEY) {
-      setError(
-        'Please add VITE_VAPI_PUBLIC_KEY to your frontend environment to enable in-browser WebRTC calls.'
-      );
-      return;
-    }
-    if (!vapiRef.current) {
-      setError('Browser audio is still loading. Try again shortly.');
-      return;
-    }
-
-    if (webCallState !== 'inactive') return;
-    setCallSeconds(0);
-    setWebCallState('connecting');
-    setActiveWebCustomer(customer);
+  const openWebCall = (customer = null) => {
     setError('');
-
-    const company = companies.find((c) => c._id === selectedCompanyId);
-    const systemPrompt = `You are an AI assistant calling on behalf of ${
-      company?.name || 'our company'
-    }.\nYou are speaking with a test operator.\n${
-      company?.instructions || ''
-    }\nYour goal is to qualify the lead and collect information. Keep the conversation concise and natural.`;
-
-    const assistant = {
-      model: {
-        provider: 'openai',
-        model: 'gpt-3.5-turbo',
-        messages: [{ role: 'system', content: systemPrompt }],
-      },
-      voice: {
-        provider: '11labs',
-        voiceId: 'bIHbv24MWmeRgasZH58o',
-      },
-      // Browser rehearsals never submit production lead IDs or webhook credentials.
-      firstMessage: `Hello, I’m an AI assistant calling from ${company?.name || 'our team'}. How are you today?`,
-    };
-
-    try {
-      await vapiRef.current.start(assistant);
-    } catch (e) {
-      setWebCallState('inactive');
-      setActiveWebCustomer(null);
-      setError('Failed to start web call: ' + (e?.message || 'Unknown error'));
-    }
+    setActiveWebCustomer(customer);
+    setWebCallOpen(true);
   };
 
-  const endWebCall = () => {
-    if (vapiRef.current) {
-      vapiRef.current.stop();
+  const handleWebCallSaved = () => {
+    const cid = selectedCompanyIdRef.current;
+    if (cid) {
+      fetchCustomers(cid);
+      fetchAnalytics(cid);
     }
-  };
-
-  const toggleMute = () => {
-    const instance = vapiRef.current;
-    if (!instance || typeof instance.setMuted !== 'function') {
-      return;
-    }
-    const nextMuted = !isMuted;
-    instance.setMuted(nextMuted);
-    setIsMuted(nextMuted);
   };
 
   const handleTriggerCampaign = async (contactIds) => {
@@ -689,6 +560,18 @@ const Dashboard = ({
             </div>
           )}
 
+          {selectedCompany && (
+            <button
+              type="button"
+              onClick={() => openWebCall(null)}
+              className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-blue-600 via-cyan-600 to-teal-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs hover:shadow-md transition-all active:scale-95 shrink-0"
+              title="Start a live Groq browser voice call"
+            >
+              <Mic className="w-3.5 h-3.5" />
+              <span>Web Call</span>
+            </button>
+          )}
+
           <button
             onClick={() => {
               fetchCustomers(selectedCompanyId);
@@ -711,64 +594,7 @@ const Dashboard = ({
         </section>
       )}
 
-      {/* Live WebRTC Audio Call HUD */}
-      {(webCallState === 'connecting' || webCallState === 'active') && activeWebCustomer && (
-        <div className="rounded-2xl bg-gradient-to-r from-slate-950 via-blue-950 to-slate-900 text-white p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 border border-cyan-500/30 shadow-lg shadow-blue-950/25 shrink-0 animate-fade-in">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex items-end gap-0.5 h-5 px-2.5 py-1 rounded-xl bg-cyan-500/15 border border-cyan-400/25 shrink-0">
-              <span className="w-1 h-2 bg-cyan-400 rounded-full voice-bar" />
-              <span
-                className="w-1 h-4 bg-teal-300 rounded-full voice-bar"
-                style={{ animationDelay: '0.15s' }}
-              />
-              <span
-                className="w-1 h-3 bg-blue-400 rounded-full voice-bar"
-                style={{ animationDelay: '0.3s' }}
-              />
-              <span
-                className="w-1 h-4 bg-cyan-300 rounded-full voice-bar"
-                style={{ animationDelay: '0.45s' }}
-              />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-xs sm:text-sm font-semibold truncate">
-                  {activeWebCustomer.name}
-                </span>
-                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-cyan-200 tabular-nums">
-                  {webCallState === 'connecting' ? 'Connecting...' : formatDuration(callSeconds)}
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-300 font-mono truncate">
-                Browser rehearsal · No CRM updates
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {webCallState === 'active' && (
-              <button
-                onClick={toggleMute}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition-colors ${
-                  isMuted
-                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/30'
-                    : 'bg-white/10 text-white border-white/15 hover:bg-white/15'
-                }`}
-              >
-                {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                {isMuted ? 'Muted' : 'Mic On'}
-              </button>
-            )}
-            <button
-              onClick={endWebCall}
-              className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-colors"
-            >
-              <MicOff className="w-3.5 h-3.5" />
-              End Call
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Groq Web Call Modal is rendered at the bottom of Dashboard */}
 
       {analytics?.total_leads > totalCount && <p className="text-xs v-text-secondary">Search and campaigns cover the latest {totalCount} contacts. Export CSV for the full directory.</p>}
       {/* Feedback & Errors */}
@@ -1143,9 +969,6 @@ const Dashboard = ({
                   </thead>
                   <tbody className="divide-y v-border">
                     {filteredCustomers.map((customer) => {
-                      const isThisWebCall =
-                        (webCallState === 'active' || webCallState === 'connecting') &&
-                        activeWebCustomer?._id === customer._id;
                       const hasScore = customer.confidence_score != null;
 
                       return (
@@ -1222,26 +1045,13 @@ const Dashboard = ({
                               className="flex justify-end items-center gap-2"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              {(customer.status === 'PENDING' || isThisWebCall) && (
+                              {!customer.do_not_call && (
                                 <button
-                                  onClick={() =>
-                                    isThisWebCall ? endWebCall() : handleWebCall(customer)
-                                  }
-                                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border ${
-                                    isThisWebCall
-                                      ? 'bg-rose-500/15 text-rose-600 border-rose-500/30 hover:bg-rose-500/25'
-                                      : 'bg-indigo-500/12 text-indigo-600 border-indigo-500/25 hover:bg-indigo-500/20'
-                                  }`}
+                                  type="button"
+                                  onClick={() => openWebCall(customer)}
+                                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border bg-indigo-500/12 text-indigo-600 border-indigo-500/25 hover:bg-indigo-500/20"
                                 >
-                                  {isThisWebCall ? (
-                                    <>
-                                      <MicOff className="w-3.5 h-3.5" /> End
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Mic className="w-3.5 h-3.5" /> Web test
-                                    </>
-                                  )}
+                                  <Mic className="w-3.5 h-3.5" /> Web call
                                 </button>
                               )}
                               <button
@@ -1262,10 +1072,6 @@ const Dashboard = ({
                 {/* Mobile Cards */}
                 <div className="xl:hidden p-2.5 space-y-2.5">
                   {filteredCustomers.map((customer) => {
-                    const isThisWebCall =
-                      (webCallState === 'active' || webCallState === 'connecting') &&
-                      activeWebCustomer?._id === customer._id;
-
                     return (
                       <div
                         key={customer._id}
@@ -1314,26 +1120,13 @@ const Dashboard = ({
                             className="flex items-center gap-2"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            {(customer.status === 'PENDING' || isThisWebCall) && (
+                            {!customer.do_not_call && (
                               <button
-                                onClick={() =>
-                                  isThisWebCall ? endWebCall() : handleWebCall(customer)
-                                }
-                                className={`px-2.5 py-1 rounded-lg font-semibold text-xs flex items-center gap-1 border ${
-                                  isThisWebCall
-                                    ? 'bg-rose-500/15 text-rose-600 border-rose-500/30'
-                                    : 'bg-indigo-500/12 text-indigo-600 border-indigo-500/25'
-                                }`}
+                                type="button"
+                                onClick={() => openWebCall(customer)}
+                                className="px-2.5 py-1 rounded-lg font-semibold text-xs flex items-center gap-1 border bg-indigo-500/12 text-indigo-600 border-indigo-500/25"
                               >
-                                {isThisWebCall ? (
-                                  <>
-                                    <MicOff className="w-3 h-3" /> End
-                                  </>
-                                ) : (
-                                  <>
-                                    <Mic className="w-3 h-3" /> Web test
-                                  </>
-                                )}
+                                <Mic className="w-3 h-3" /> Web call
                               </button>
                             )}
                             <button onClick={() => openLeadModal(customer)} className="text-blue-600 font-semibold flex items-center gap-0.5">
@@ -1577,6 +1370,20 @@ const Dashboard = ({
                 )}
 
                 <div className="flex flex-wrap gap-2">
+                  {!selectedLead.do_not_call && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = selectedLead;
+                        setSelectedLead(null);
+                        openWebCall(target);
+                      }}
+                      className="flex-1 py-2 px-3 rounded-xl bg-indigo-500/12 text-indigo-600 border border-indigo-500/25 hover:bg-indigo-500/20 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <Mic className="w-3.5 h-3.5" />
+                      <span>Start Web Call (Groq)</span>
+                    </button>
+                  )}
                   {selectedLead.status !== 'PENDING' && onInspectTranscript && (
                     <button
                       onClick={() => {
@@ -1829,6 +1636,20 @@ const Dashboard = ({
           </div>,
           document.body
         )}
+      {/* Groq Web Voice Call Modal */}
+      {webCallOpen && (
+        <WebCallModal
+          isOpen={webCallOpen}
+          company={selectedCompany}
+          customer={activeWebCustomer}
+          onClose={() => {
+            setWebCallOpen(false);
+            setActiveWebCustomer(null);
+          }}
+          onCallSaved={handleWebCallSaved}
+          onInspectTranscript={onInspectTranscript}
+        />
+      )}
     </div>
   );
 };

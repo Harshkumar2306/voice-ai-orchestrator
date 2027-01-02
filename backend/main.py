@@ -9,6 +9,17 @@ from bson import ObjectId
 from database import ensure_indexes, db
 from models import LeadStatus, CustomerCreate
 from vapi import trigger_outbound_call, normalize_phone
+from groq_voice import (
+    GroqVoiceError,
+    build_opening_line,
+    decode_audio_base64,
+    format_transcript,
+    generate_voice_reply,
+    resolve_voice,
+    synthesize_speech,
+    transcribe_audio,
+    voice_config_status,
+)
 from agent import app_graph, requests_no_contact, _segment_transcript
 from auth import get_password_hash, verify_password, create_access_token, decode_access_token
 from pydantic import BaseModel, Field
@@ -1076,6 +1087,324 @@ async def simulate_langgraph_evaluation(req: AgentSimulationRequest, user: dict 
         "dialogue_metrics": final_state.get("dialogue_metrics", {}),
         "evaluation_source": final_state.get("evaluation_source", "calibrated_heuristic"),
         "node_trace": final_state.get("node_trace", []),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Groq-Powered Web Voice Call Endpoints (STT -> LLM -> TTS)
+# ---------------------------------------------------------------------------
+
+class WebCallTurnMessage(BaseModel):
+    role: str = Field(max_length=24)
+    content: str = Field(max_length=2000)
+
+
+class WebCallStartRequest(BaseModel):
+    company_id: str
+    customer_id: Optional[str] = None
+    voice: Optional[str] = None
+
+
+class WebCallTurnRequest(BaseModel):
+    company_id: str
+    customer_id: Optional[str] = None
+    session_id: Optional[str] = Field(default=None, max_length=120)
+    voice: Optional[str] = None
+    language: Optional[str] = Field(default=None, max_length=8)
+    history: List[WebCallTurnMessage] = Field(default_factory=list, max_length=60)
+    user_text: Optional[str] = Field(default=None, max_length=2000)
+    audio_base64: Optional[str] = None
+    mime_type: Optional[str] = Field(default="audio/webm", max_length=80)
+    filename: Optional[str] = Field(default=None, max_length=120)
+
+
+class WebCallCompleteRequest(BaseModel):
+    company_id: str
+    customer_id: Optional[str] = None
+    session_id: Optional[str] = Field(default=None, max_length=120)
+    duration_seconds: Optional[int] = Field(default=None, ge=0, le=7200)
+    save_to_crm: bool = True
+    history: List[WebCallTurnMessage] = Field(default_factory=list, max_length=100)
+
+
+def _web_call_id(session_id: Optional[str]) -> str:
+    raw = (session_id or "").strip()
+    safe = "".join(ch for ch in raw if ch.isalnum() or ch in ("-", "_"))[:64]
+    if not safe:
+        safe = secrets.token_urlsafe(12)
+    return f"web-{safe}"
+
+
+@app.get("/api/web-calls/status")
+async def get_web_call_status(user: dict = Depends(current_user)):
+    """Return non-secret Groq voice pipeline readiness metadata."""
+    return voice_config_status()
+
+
+@app.post("/api/web-calls/start")
+async def start_web_call(req: WebCallStartRequest, user: dict = Depends(current_user)):
+    """Initialize a browser voice call session and return the synthesized opening greeting."""
+    company = await owned_company(req.company_id, user)
+    customer_name = "Guest"
+    if req.customer_id:
+        customer = await owned_customer(req.customer_id, user)
+        if customer.get("company_id") != req.company_id:
+            raise HTTPException(404, "Customer not found in this workspace")
+        customer_name = customer.get("name", "Guest")
+
+    status = voice_config_status()
+    if not status["configured"]:
+        raise HTTPException(
+            503,
+            "GROQ_API_KEY is not configured on the server. Add GROQ_API_KEY to your backend environment.",
+        )
+
+    session_id = secrets.token_urlsafe(12)
+    voice = resolve_voice(req.voice)
+    first_message = build_opening_line(company.get("name", "our team"), customer_name)
+    tts = await synthesize_speech(first_message, voice=voice)
+
+    return {
+        "session_id": session_id,
+        "call_id": _web_call_id(session_id),
+        "company_name": company.get("name", "Workspace"),
+        "customer_name": customer_name,
+        "first_message": first_message,
+        "audio_base64": tts["audio_base64"],
+        "mime_type": tts["mime_type"],
+        "tts_source": tts["tts_source"],
+        "tts_error": tts["tts_error"],
+        "voice": tts["voice"],
+        "tts_model": tts["model"],
+        "stt_model": status["stt_model"],
+        "llm_model": status["llm_model"],
+        "latency_ms": {"stt": 0, "llm": 0, "tts": tts["latency_ms"], "total": tts["latency_ms"]},
+    }
+
+
+@app.post("/api/web-calls/turn")
+async def process_web_call_turn(req: WebCallTurnRequest, user: dict = Depends(current_user)):
+    """Run one full conversational turn: Whisper STT -> Groq LLM -> Orpheus TTS."""
+    company = await owned_company(req.company_id, user)
+    customer_name = "Guest"
+    if req.customer_id:
+        customer = await owned_customer(req.customer_id, user)
+        if customer.get("company_id") != req.company_id:
+            raise HTTPException(404, "Customer not found in this workspace")
+        customer_name = customer.get("name", "Guest")
+
+    started = time.perf_counter()
+    stt_ms = 0
+    stt_model = voice_config_status()["stt_model"]
+    user_text = (req.user_text or "").strip()
+
+    try:
+        if req.audio_base64:
+            audio_bytes = decode_audio_base64(req.audio_base64)
+            stt = await transcribe_audio(
+                audio_bytes=audio_bytes,
+                mime_type=req.mime_type,
+                filename=req.filename,
+                language=req.language,
+            )
+            user_text = stt["text"]
+            stt_model = stt["model"]
+            stt_ms = stt["latency_ms"]
+
+        if not user_text:
+            return {
+                "heard_nothing": True,
+                "user_text": "",
+                "reply": "",
+                "audio_base64": None,
+                "mime_type": None,
+                "tts_source": "none",
+                "tts_error": None,
+                "stt_model": stt_model,
+                "llm_model": voice_config_status()["llm_model"],
+                "tts_model": voice_config_status()["tts_model"],
+                "voice": resolve_voice(req.voice),
+                "opt_out_detected": False,
+                "end_call_suggested": False,
+                "latency_ms": {
+                    "stt": stt_ms,
+                    "llm": 0,
+                    "tts": 0,
+                    "total": int(round((time.perf_counter() - started) * 1000)),
+                },
+            }
+
+        history = [{"role": m.role, "content": m.content} for m in req.history]
+        history.append({"role": "user", "content": user_text})
+
+        opt_out = requests_no_contact(user_text)
+        llm = await generate_voice_reply(
+            company_name=company.get("name", "Workspace"),
+            customer_name=customer_name,
+            instructions=company.get("instructions", ""),
+            history=history,
+        )
+
+        tts = await synthesize_speech(llm["reply"], voice=req.voice)
+        total_ms = int(round((time.perf_counter() - started) * 1000))
+
+        return {
+            "heard_nothing": False,
+            "user_text": user_text,
+            "reply": llm["reply"],
+            "audio_base64": tts["audio_base64"],
+            "mime_type": tts["mime_type"],
+            "tts_source": tts["tts_source"],
+            "tts_error": tts["tts_error"],
+            "stt_model": stt_model,
+            "llm_model": llm["model"],
+            "tts_model": tts["model"],
+            "voice": tts["voice"],
+            "opt_out_detected": opt_out,
+            "end_call_suggested": llm["end_call_suggested"] or opt_out,
+            "latency_ms": {
+                "stt": stt_ms,
+                "llm": llm["latency_ms"],
+                "tts": tts["latency_ms"],
+                "total": total_ms,
+            },
+        }
+    except GroqVoiceError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+
+
+@app.post("/api/web-calls/complete")
+async def complete_web_call(req: WebCallCompleteRequest, user: dict = Depends(current_user)):
+    """Finish a browser voice call, optionally save it to CRM, and run LangGraph evaluation."""
+    company = await owned_company(req.company_id, user)
+    customer = None
+    if req.customer_id:
+        customer = await owned_customer(req.customer_id, user)
+        if customer.get("company_id") != req.company_id:
+            raise HTTPException(404, "Customer not found in this workspace")
+
+    history = [{"role": m.role, "content": m.content} for m in req.history]
+    transcript = format_transcript(history)
+    if not transcript.strip():
+        return {"saved": False, "transcript": "", "evaluation": None}
+
+    user_turns = [m["content"].strip() for m in history if m["role"].lower() in ("user", "customer") and m["content"].strip()]
+    summary = (
+        f"Web voice call with {customer.get('name', 'Guest') if customer else 'Guest'} "
+        f"({len(user_turns)} customer {'turn' if len(user_turns) == 1 else 'turns'})."
+    )
+
+    if not req.save_to_crm or customer is None:
+        final_state = await app_graph.ainvoke({
+            "customer_id": "",
+            "company_id": req.company_id,
+            "company_name": company.get("name", "Workspace"),
+            "company_instructions": company.get("instructions", ""),
+            "dry_run": True,
+            "transcript": transcript,
+            "summary": summary,
+            "status_outcome": LeadStatus.NEEDS_REVIEW,
+            "reasoning": "",
+            "confidence_score": 0.0,
+            "sentiment": "NEUTRAL",
+            "sentiment_score": 0.0,
+            "node_trace": [],
+        })
+        status = final_state.get("status_outcome", LeadStatus.NEEDS_REVIEW)
+        status_val = status.value if hasattr(status, "value") else str(status)
+        return {
+            "saved": False,
+            "transcript": transcript,
+            "summary": summary,
+            "evaluation": {
+                "status_outcome": status_val,
+                "confidence_score": final_state.get("confidence_score"),
+                "confidence_tier": final_state.get("confidence_tier", "LOW"),
+                "sentiment": final_state.get("sentiment", "NEUTRAL"),
+                "sentiment_score": final_state.get("sentiment_score", 0.0),
+                "tone_label": final_state.get("tone_label", "Neutral"),
+                "reasoning": final_state.get("reasoning", ""),
+                "evaluation_source": final_state.get("evaluation_source", "calibrated_heuristic"),
+            },
+        }
+
+    call_id = _web_call_id(req.session_id)
+    customer_id_str = str(customer["_id"])
+    prospect = _segment_transcript(transcript, summary)["prospect_text"]
+    if requests_no_contact(prospect):
+        await block_number(customer, call_id)
+
+    log_doc = {
+        "customer_id": customer_id_str,
+        "company_id": req.company_id,
+        "vapi_call_id": call_id,
+        "source": "web_call",
+        "transcript": transcript,
+        "summary": summary,
+        "outcome": "PENDING_EVALUATION",
+        "ended_reason": "web-call-ended",
+        "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+    }
+    if req.duration_seconds is not None:
+        log_doc["duration_seconds"] = req.duration_seconds
+
+    try:
+        insert_res = await db.call_logs.insert_one(log_doc)
+    except DuplicateKeyError:
+        existing = await db.call_logs.find_one({"vapi_call_id": call_id, "company_id": req.company_id})
+        if not existing:
+            raise HTTPException(409, "Duplicate web call session ID")
+        return {
+            "saved": True,
+            "duplicate": True,
+            "log_id": str(existing["_id"]),
+            "call_id": call_id,
+            "transcript": existing.get("transcript", transcript),
+            "summary": existing.get("summary", summary),
+            "evaluation": None,
+        }
+
+    log_id_str = str(insert_res.inserted_id)
+
+    # Bind the active lead only if no live phone call is already in progress.
+    bound = await db.customers.update_one(
+        {"_id": customer["_id"], "status": {"$ne": LeadStatus.CALL_INITIATED.value}},
+        {"$set": {"status": LeadStatus.CALL_INITIATED.value, "last_vapi_call_id": call_id, "last_call_error": None}},
+    )
+    active_call_id = call_id if bound.matched_count else ""
+
+    final_state = await run_agentic_evaluation(
+        customer_id=customer_id_str,
+        transcript=transcript,
+        summary=summary,
+        target_log_id=log_id_str,
+        company_id=req.company_id,
+        current_call_id=active_call_id,
+    )
+
+    evaluation = None
+    if final_state:
+        status = final_state.get("status_outcome", LeadStatus.NEEDS_REVIEW)
+        status_val = status.value if hasattr(status, "value") else str(status)
+        evaluation = {
+            "status_outcome": status_val,
+            "confidence_score": final_state.get("confidence_score"),
+            "confidence_tier": final_state.get("confidence_tier", "LOW"),
+            "sentiment": final_state.get("sentiment", "NEUTRAL"),
+            "sentiment_score": final_state.get("sentiment_score", 0.0),
+            "tone_label": final_state.get("tone_label", "Neutral"),
+            "reasoning": final_state.get("reasoning", ""),
+            "evaluation_source": final_state.get("evaluation_source", "calibrated_heuristic"),
+            "lead_updated": bool(final_state.get("lead_updated")),
+        }
+
+    return {
+        "saved": True,
+        "log_id": log_id_str,
+        "call_id": call_id,
+        "transcript": transcript,
+        "summary": summary,
+        "evaluation": evaluation,
     }
 
 
