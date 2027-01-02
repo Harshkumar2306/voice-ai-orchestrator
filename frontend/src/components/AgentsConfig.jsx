@@ -150,6 +150,18 @@ const AgentsConfig = ({
         </div>
       )}
 
+      {!selectedCompanyId && (
+        <section className="v-surface rounded-2xl p-8 text-center space-y-2">
+          <Bot className="w-6 h-6 mx-auto text-indigo-500" />
+          <h3 className="font-semibold text-base sm:text-lg v-text-primary">
+            Create your first workspace
+          </h3>
+          <p className="text-xs sm:text-sm v-text-secondary max-w-md mx-auto">
+            Choose New in the workspace menu to configure your AI agent prompt and test the 5-node LangGraph evaluation pipeline.
+          </p>
+        </section>
+      )}
+
       {selectedCompanyId && (
         <div className="v-surface v-desktop-scroll rounded-2xl p-4 sm:p-6 flex-1 space-y-6">
           {/* Prompt Studio Header */}

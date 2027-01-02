@@ -1115,10 +1115,15 @@ function App() {
           onClick={() => setShowNewCompanyModal(false)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="New Tenant Space"
             className="w-full max-w-md max-h-[90dvh] overflow-y-auto custom-scrollbar p-5 sm:p-6 rounded-2xl v-surface-elevated relative"
             onClick={(e) => e.stopPropagation()}
           >
             <button
+              type="button"
+              aria-label="Close modal"
               onClick={() => setShowNewCompanyModal(false)}
               className="absolute top-4 right-4 p-1.5 rounded-lg v-text-muted v-row-hover"
             >
