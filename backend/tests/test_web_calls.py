@@ -82,6 +82,17 @@ def test_concat_wav_chunks_round_trips():
         assert reader.getframerate() == 8000
 
 
+def test_sniff_audio_format_and_short_audio_guard():
+    wav_bytes = _make_wav(100)
+    assert groq_voice._sniff_audio_format(wav_bytes, "audio/webm", "turn.webm") == ("audio/wav", "turn.wav")
+    assert groq_voice._sniff_audio_format(b"\x1a\x45\xdf\xa3" + b"\x00" * 16, "application/octet-stream", None) == ("audio/webm", "turn.webm")
+    assert groq_voice._sniff_audio_format(b"OggS" + b"\x00" * 16, "audio/webm", None) == ("audio/ogg", "turn.ogg")
+    assert groq_voice._sniff_audio_format(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 8, "audio/webm", None) == ("audio/mp4", "turn.mp4")
+    assert groq_voice._is_unreadable_or_short_audio(400, "could not process file - is it a valid media file?") is True
+    assert groq_voice._is_unreadable_or_short_audio(400, "Audio file is too short.") is True
+    assert groq_voice._is_unreadable_or_short_audio(500, "server error") is False
+
+
 def test_web_call_status_auth_and_no_secret_leak(web_lab):
     client, _, owner, *_ = web_lab
     assert client.get("/api/web-calls/status").status_code == 401

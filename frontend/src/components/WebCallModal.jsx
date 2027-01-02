@@ -136,6 +136,83 @@ const blobToBase64 = (blob) =>
     reader.readAsDataURL(blob);
   });
 
+// Encode a browser AudioBuffer into a compact 16 kHz mono PCM WAV blob so speech
+// transcription receives a universally valid container across Chrome, Safari, and mobile.
+const audioBufferToWav16k = (audioBuffer) => {
+  const targetRate = 16000;
+  const numChannels = audioBuffer.numberOfChannels || 1;
+  const srcLength = audioBuffer.length;
+  const srcRate = audioBuffer.sampleRate;
+
+  // Mix down to mono float32
+  const mono = new Float32Array(srcLength);
+  for (let ch = 0; ch < numChannels; ch += 1) {
+    const data = audioBuffer.getChannelData(ch);
+    for (let i = 0; i < srcLength; i += 1) {
+      mono[i] += data[i] / numChannels;
+    }
+  }
+
+  // Linear downsample to 16 kHz
+  const outLength = Math.max(1, Math.round((srcLength * targetRate) / srcRate));
+  const pcm = new Int16Array(outLength);
+  const ratio = srcRate / targetRate;
+  for (let i = 0; i < outLength; i += 1) {
+    const srcIdx = i * ratio;
+    const low = Math.floor(srcIdx);
+    const high = Math.min(low + 1, srcLength - 1);
+    const frac = srcIdx - low;
+    const sample = mono[low] * (1 - frac) + mono[high] * frac;
+    const clamped = Math.max(-1, Math.min(1, sample));
+    pcm[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+  }
+
+  const buffer = new ArrayBuffer(44 + pcm.length * 2);
+  const view = new DataView(buffer);
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i += 1) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + pcm.length * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, targetRate, true);
+  view.setUint32(28, targetRate * 2, true); // byte rate
+  view.setUint16(32, 2, true); // block align
+  view.setUint16(34, 16, true); // bits per sample
+  writeStr(36, 'data');
+  view.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i += 1) {
+    view.setInt16(44 + i * 2, pcm[i], true);
+  }
+  return new Blob([buffer], { type: 'audio/wav' });
+};
+
+const normalizeBlobForUpload = async (blob) => {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      const ctx = new AudioCtx();
+      try {
+        const arr = await blob.arrayBuffer();
+        const decoded = await ctx.decodeAudioData(arr.slice(0));
+        if (decoded && decoded.duration >= 0.25) {
+          return audioBufferToWav16k(decoded);
+        }
+        return null; // Too short to contain real speech
+      } finally {
+        ctx.close().catch(() => {});
+      }
+    }
+  } catch {
+    // Fall back to original MediaRecorder blob if browser cannot decode its own chunk
+  }
+  return blob;
+};
+
 const WebCallModal = ({
   isOpen,
   company,
@@ -429,11 +506,23 @@ const WebCallModal = ({
         };
 
         if (blob) {
-          payload.audio_base64 = await blobToBase64(blob);
-          payload.mime_type = blob.type || 'audio/webm';
-          payload.filename = blob.type?.includes('mp4')
-            ? 'turn.m4a'
-            : blob.type?.includes('ogg')
+          const uploadBlob = await normalizeBlobForUpload(blob);
+          if (!uploadBlob) {
+            busyRef.current = false;
+            if (activeRef.current && handsFreeRef.current && !isMutedRef.current) {
+              startListeningRef.current?.();
+            } else {
+              setStage('listening');
+            }
+            return;
+          }
+          payload.audio_base64 = await blobToBase64(uploadBlob);
+          payload.mime_type = uploadBlob.type || 'audio/wav';
+          payload.filename = uploadBlob.type?.includes('wav')
+            ? 'turn.wav'
+            : uploadBlob.type?.includes('mp4')
+            ? 'turn.mp4'
+            : uploadBlob.type?.includes('ogg')
             ? 'turn.ogg'
             : 'turn.webm';
         } else {
@@ -544,7 +633,7 @@ const WebCallModal = ({
       const blob = new Blob(recordedChunks, {
         type: recorder.mimeType || mimeType || 'audio/webm',
       });
-      if (blob.size < 1200) {
+      if (blob.size < 2400) {
         if (handsFreeRef.current && !isMutedRef.current && activeRef.current) {
           startListeningRef.current?.();
         } else {
@@ -556,13 +645,13 @@ const WebCallModal = ({
     };
 
     recorderRef.current = recorder;
-    recorder.start(150);
+    recorder.start(); // Single intact container prevents corrupt WebM/MP4 headers.
     setStage('listening');
 
     const analyser = analyserRef.current;
     const data = new Uint8Array(analyser.fftSize);
-    const SPEECH_THRESHOLD = 0.045;
-    const SILENCE_HANG_MS = 1150;
+    const SPEECH_THRESHOLD = 0.035;
+    const SILENCE_HANG_MS = 1000;
     const MAX_TURN_MS = 22000;
 
     const monitor = () => {

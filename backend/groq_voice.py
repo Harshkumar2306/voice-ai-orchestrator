@@ -58,11 +58,53 @@ EXT_BY_MIME = {
     "audio/wave": "wav",
     "audio/mpeg": "mp3",
     "audio/mp3": "mp3",
-    "audio/mp4": "m4a",
+    "audio/mp4": "mp4",
     "audio/x-m4a": "m4a",
     "audio/m4a": "m4a",
     "audio/flac": "flac",
 }
+
+
+def _sniff_audio_format(audio_bytes: bytes, mime_type: Optional[str], filename: Optional[str]) -> tuple[str, str]:
+    """Detect the true audio container from magic bytes so Whisper always gets a valid mime/ext."""
+    head = audio_bytes[:16]
+    detected_mime: Optional[str] = None
+    if head.startswith(b"RIFF") and len(audio_bytes) >= 12 and audio_bytes[8:12] == b"WAVE":
+        detected_mime = "audio/wav"
+    elif head.startswith(b"\x1a\x45\xdf\xa3"):
+        detected_mime = "audio/webm"
+    elif head.startswith(b"OggS"):
+        detected_mime = "audio/ogg"
+    elif head.startswith(b"fLaC"):
+        detected_mime = "audio/flac"
+    elif len(head) >= 8 and head[4:8] == b"ftyp":
+        detected_mime = "audio/mp4"
+    elif head.startswith(b"ID3") or (len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0):
+        detected_mime = "audio/mpeg"
+
+    if detected_mime:
+        ext = EXT_BY_MIME[detected_mime]
+        return detected_mime, f"turn.{ext}"
+
+    return _normalize_mime_and_filename(mime_type, filename)
+
+
+def _is_unreadable_or_short_audio(status_code: int, body: str) -> bool:
+    if status_code != 400:
+        return False
+    lower = body.lower()
+    return any(
+        token in lower
+        for token in (
+            "too short",
+            "could not process",
+            "empty",
+            "no audio",
+            "invalid media",
+            "minimum audio length",
+            "file is corrupted",
+        )
+    )
 
 END_CALL_TAG = "[END_CALL]"
 
@@ -312,13 +354,12 @@ async def transcribe_audio(
     if len(audio_bytes) > MAX_AUDIO_BYTES:
         raise GroqVoiceError("Audio clip is too large (max 15 MB per turn).", status_code=400)
 
-    clean_mime, clean_name = _normalize_mime_and_filename(mime_type, filename)
+    clean_mime, clean_name = _sniff_audio_format(audio_bytes, mime_type, filename)
     headers = {"Authorization": f"Bearer {api_key}"}
 
     owns_client = client is None
     http = client or httpx.AsyncClient(timeout=30.0)
     try:
-        last_error = "Transcription failed."
         for model in _stt_models():
             data: dict[str, str] = {
                 "model": model,
@@ -346,8 +387,18 @@ async def transcribe_audio(
                 }
 
             err_msg = _extract_error_message(response)
+            print(
+                f"[groq_voice] STT {model} ({clean_mime}, {len(audio_bytes)}B) HTTP {response.status_code}: {err_msg}",
+                flush=True,
+            )
+            if _is_unreadable_or_short_audio(response.status_code, err_msg):
+                # Treat near-empty/corrupt browser fragments silently so the call keeps listening.
+                return {
+                    "text": "",
+                    "model": model,
+                    "latency_ms": elapsed_ms,
+                }
             if _is_model_unavailable(response.status_code, err_msg):
-                last_error = err_msg
                 continue
             if response.status_code == 401:
                 raise GroqVoiceError("Voice service authentication failed. Please update the API key in server settings.", status_code=503)
@@ -572,6 +623,7 @@ async def synthesize_speech(
                 )
                 if response.status_code != 200:
                     orpheus_error = _extract_error_message(response)
+                    print(f"[groq_voice] TTS {model} HTTP {response.status_code}: {orpheus_error}", flush=True)
                     failed = True
                     break
                 wav_blobs.append(response.content)
