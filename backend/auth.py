@@ -18,8 +18,8 @@ security = HTTPBearer()
 
 
 def get_password_hash(password: str) -> str:
-    if len(password) < 12:
-        raise HTTPException(400, "Use at least 12 characters")
+    if len(password) < 8:
+        raise HTTPException(400, "Use at least 8 characters")
     pwd_bytes = password.encode("utf-8")
     if len(pwd_bytes) > 72:
         raise HTTPException(

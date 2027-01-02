@@ -437,8 +437,8 @@ function App() {
       setPasswordError('New passwords do not match');
       return;
     }
-    if (newPassword.length < 12) {
-      setPasswordError('Password must be at least 12 characters');
+    if (newPassword.length < 8) {
+      setPasswordError('Password must be at least 8 characters');
       return;
     }
 
@@ -1265,7 +1265,7 @@ function App() {
                   />
                   <input
                     type="password"
-                    placeholder="New Password (min 12 characters)"
+                    placeholder="New Password (min 8 characters)"
                     required
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}

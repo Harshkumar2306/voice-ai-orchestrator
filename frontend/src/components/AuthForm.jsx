@@ -236,9 +236,9 @@ const AuthForm = ({ onAuthSuccess }) => {
                   <input
                     type={showPassword ? 'text' : 'password'}
                     name="password" aria-label="Password"
-                    minLength={isLogin ? undefined : 12}
+                    minLength={isLogin ? undefined : 8}
                     autoComplete={isLogin ? 'current-password' : 'new-password'}
-                    placeholder={isLogin ? '••••••••' : 'At least 12 characters'}
+                    placeholder={isLogin ? '••••••••' : 'At least 8 characters'}
                     required
                     value={formData.password}
                     onChange={handleChange}
